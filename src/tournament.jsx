@@ -9515,7 +9515,7 @@ function StandingsGlance({ state }) {
 // draft app's live browse mode) ──────────────────────────────────────────
 async function fetchRosterForEvent(eventId) {
   const { data: regs, error } = await __sb.from("registrations")
-    .select("id, user_id, is_captain, status, availability_confirmed, no_show, wants_captain, pool_eligible")
+    .select("id, user_id, is_captain, status, availability_confirmed, no_show, wants_captain, pool_eligible, paid_at")
     .eq("event_id", eventId);
   // A failed read must not look like an empty roster: the draft is built from this.
   if (error) throw error;
@@ -9539,7 +9539,7 @@ async function fetchRosterForEvent(eventId) {
   const withProfile = (r) => {
     const p = profs[r.user_id] || {};
     const u = people[r.user_id] || {};
-    return { userId: r.user_id, regId: r.id, isCaptain: !!r.is_captain,
+    return { userId: r.user_id, regId: r.id, isCaptain: !!r.is_captain, paid: !!r.paid_at,
       // Was this person in the draft? Late sign-ups are false. Missing = legacy
       // row from before the column existed, which was always draft-eligible.
       poolEligible: r.pool_eligible !== false,
@@ -11062,6 +11062,27 @@ function WeekendRegistration({ ev, auth, phase }) {
     setBusy(false);
   }
 
+  // Dota build: staff tick off who has paid the entry fee. Players never see it.
+  async function hostSetPaid(entry, v) {
+    setBusy(true); setDecideErr("");
+    try {
+      const { error } = await __sb.from("registrations").update({ paid_at: v ? new Date().toISOString() : null }).eq("id", entry.regId);
+      if (error) throw new Error(error.message);
+      await load();
+    } catch (e) { console.error(e); setDecideErr(e.message || "Couldn't save that — try again."); }
+    setBusy(false);
+  }
+  const paidChip = (r) => (
+    <button disabled={busy} onClick={e => { e.stopPropagation(); hostSetPaid(r, !r.paid); }}
+      title={r.paid ? "Marked as paid. Tap to undo." : "Tap once their payment proof is in"}
+      style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 10px", fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", fontFamily: "'Rajdhani',sans-serif", clipPath: SHELL_NOTCH(5),
+        color: r.paid ? "#9af5c2" : "#ff8f9a",
+        background: r.paid ? "rgba(61,220,132,0.12)" : "rgba(255,70,85,0.08)",
+        border: `1px solid ${r.paid ? "rgba(61,220,132,0.5)" : "rgba(255,70,85,0.4)"}` }}>
+      <span aria-hidden="true" style={{ width: 11, height: 11, display: "grid", placeItems: "center", border: `1px solid ${r.paid ? "#3ddc84" : "rgba(255,143,154,0.7)"}`, background: r.paid ? "#3ddc84" : "transparent", color: "#0a0d18", fontSize: 9, lineHeight: 1 }}>{r.paid ? "✓" : ""}</span>
+      {r.paid ? "Paid" : "Unpaid"}</button>
+  );
+
   // Full submitted profile — one renderer for the queue and the roster.
   const profileDetail = (r, borderColor) => {
     const stat = (label, val) => val != null && val !== "" && (
@@ -11151,6 +11172,7 @@ function WeekendRegistration({ ev, auth, phase }) {
                       <span title="Confirmed availability" style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: r.available ? "#9af5c2" : "#ff8f9a", fontWeight: 700 }}>{r.available ? "✓ available" : "no confirm"}</span>
                       {r.noShows > 0 && <span title="Season no-shows" style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: r.noShows >= 2 ? "#ff4655" : "#f5c453", fontWeight: 700, border: `1px solid ${r.noShows >= 2 ? "rgba(255,70,85,0.5)" : "rgba(245,196,83,0.4)"}`, padding: "2px 7px", clipPath: SHELL_NOTCH(4) }}>⚠ {r.noShows} no-show{r.noShows === 1 ? "" : "s"}</span>}
                       <span className="vg-chev-label" style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 700, color: "rgba(245,196,83,0.7)", whiteSpace: "nowrap" }}>{openIt ? "Hide stats" : "Full stats"}</span>
+                      {paidChip(r)}
                       <button disabled={busy} onClick={e => { e.stopPropagation(); hostDecide(r, "approved"); }} style={shellBtn("accent", { padding: "6px 14px", fontSize: 11 })}>Approve</button>
                       <button disabled={busy} onClick={e => { e.stopPropagation(); hostDecide(r, "rejected"); }} style={shellBtn("danger", { padding: "6px 12px", fontSize: 11 })}>Reject</button>
                     </div>
@@ -11261,7 +11283,7 @@ function WeekendRegistration({ ev, auth, phase }) {
 
         <div style={{ ...panel, order: 2 }}>
           {corner}
-          {secLabel(`Approved roster · ${roster.length}`)}
+          {secLabel(`Approved roster · ${roster.length}` + (isHost && roster.length ? ` · ${roster.filter(r => r.paid).length} paid` : ""))}
           {roster.length === 0
             ? <p style={{ color: "rgba(200,215,255,0.45)", fontSize: 13, margin: 0 }}>No approved players yet.</p>
             : <div style={{ display: "grid", gap: 6 }}>
@@ -11285,6 +11307,7 @@ function WeekendRegistration({ ev, auth, phase }) {
                     {isHost && r.noShows > 0 && <span title="Season no-shows" style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: r.noShows >= 2 ? "#ff4655" : "#f5c453", fontWeight: 700 }}>⚠ {r.noShows}</span>}
                     {r.isCaptain && <span style={{ fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "#f5c453", border: "1px solid rgba(245,196,83,0.45)", padding: "3px 8px", clipPath: SHELL_NOTCH(5), fontWeight: 700 }}>Captain</span>}
                     {!r.isCaptain && r.volunteered && <span title="Available to captain" style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: "rgba(200,215,255,0.4)" }}>available</span>}
+                    {isHost && paidChip(r)}
                     {isHost && (
                       <button disabled={busy} onClick={e => { e.stopPropagation(); hostSetCaptain(r, !r.isCaptain); }} style={shellBtn(r.isCaptain ? "ghost" : "warn", { padding: "5px 10px", fontSize: 10 })}>
                         {r.isCaptain ? "Unmake captain" : "Make captain"}</button>
