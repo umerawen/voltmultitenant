@@ -2268,6 +2268,53 @@ function PoolCardStats({ p }) {
     </div>
   );
 }
+// Dota build: entry-fee status on the pool cards, host and moderators only.
+// One shared read of this tournament's registrations for every card.
+const PAID = { ev: null, at: 0, map: {}, subs: new Set(), busy: false };
+async function paidLoad(force = false) {
+  const ev = window.__VOLT.weekendId;
+  if (!ev || !HAS_SUPABASE) return;
+  if (!force && (PAID.busy || (PAID.ev === ev && Date.now() - PAID.at < 15000))) return;
+  PAID.busy = true;
+  try {
+    const { data, error } = await __sb.from("registrations").select("id, user_id, paid_at").eq("event_id", ev);
+    if (!error) {
+      PAID.ev = ev; PAID.at = Date.now(); PAID.map = {};
+      (data || []).forEach(r => { PAID.map[r.user_id] = { regId: r.id, paid: !!r.paid_at }; });
+      PAID.subs.forEach(f => f());
+    }
+  } catch (e) { console.error(e); }
+  PAID.busy = false;
+}
+function PaidChip({ userId, compact = false }) {
+  const [, bump] = useState(0);
+  const staff = !!window.__VOLT.isStaff && HAS_SUPABASE;
+  useEffect(() => {
+    if (!staff) return;
+    const f = () => bump(n => n + 1);
+    PAID.subs.add(f); paidLoad();
+    return () => { PAID.subs.delete(f); };
+  }, [staff]);
+  const row = PAID.ev === window.__VOLT.weekendId ? PAID.map[userId] : null;
+  if (!staff || !row) return null;
+  const toggle = async (e) => {
+    e.stopPropagation(); e.preventDefault();
+    row.paid = !row.paid; PAID.subs.forEach(f => f()); // show it at once
+    const { error } = await __sb.from("registrations").update({ paid_at: row.paid ? new Date().toISOString() : null }).eq("id", row.regId);
+    if (error) { voltToast("Couldn't save that. Try again."); }
+    paidLoad(true);
+  };
+  const on = row.paid;
+  return (
+    <span role="button" tabIndex={0} onClick={toggle} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") toggle(e); }}
+      title={on ? "Paid. Tap to undo." : "Tap once their payment proof is in"}
+      style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: compact ? 9.5 : 10.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", whiteSpace: "nowrap", cursor: "pointer",
+        padding: compact ? "3px 7px" : "4px 9px", color: on ? "#3ddc84" : "#ff8f9a",
+        background: on ? "rgba(61,220,132,0.08)" : "rgba(255,70,85,0.08)", border: `1px solid ${on ? "rgba(61,220,132,0.3)" : "rgba(255,70,85,0.35)"}` }}>
+      {on ? "✓ Paid" : "Unpaid"}</span>
+  );
+}
+
 // The phone list's single number on the right: GPM from OpenDota.
 function PoolCardGpm({ p }) {
   const st = useDotaLite(p.steam, p.tracker);
@@ -7034,6 +7081,7 @@ function DraftApp({ auth, browse, chrome, initialView }) {
                   color: p.isCaptain ? "#f5c453" : tm ? tm.hue : "#3ddc84" }}>
                   {p.isCaptain ? "★ Captain" : tm ? `${tm.name} · ${fmt(p.soldPrice)}` : `Available · opens ${fmt(r.bid)}`}</p>
               </div>
+              <PaidChip userId={p.id} compact />
               <PoolCardGpm p={p} />
             </button>
           );
@@ -7060,6 +7108,7 @@ function DraftApp({ auth, browse, chrome, initialView }) {
                       <TeamMono name={tm.name} hue={tm.hue} size={11} />{tm.name} · {fmt(p.soldPrice)}</span>
                   : <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", color: "#3ddc84", background: "rgba(61,220,132,0.08)", border: "1px solid rgba(61,220,132,0.3)" }}>
                       Available · opens {fmt(r.bid)}</span>}
+              {" "}<PaidChip userId={p.id} />
             </div>
           </button>
         ); })}
