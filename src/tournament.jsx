@@ -5000,9 +5000,26 @@ function DraftApp({ auth, browse, chrome, initialView }) {
               ...(captains || []).filter(c => !known.has(c.userId)).map(c => regToPlayer(c, true)),
               ...(pool || []).filter(p => !known.has(p.userId)).map(p => regToPlayer(p, false)),
             ];
-            const merged = added.length
-              ? { ...saved, players: [...(saved.players || []), ...added] }
-              : saved;
+            // Registered players also follow their registration, not just new
+            // ones: a captain made or unmade on the registration desk, a profile
+            // edit, a removal. Folding in only newcomers left the Scout Hub
+            // showing yesterday's captains. Opening the draft rebuilds from the
+            // registrations anyway, so this only brings the preview in line.
+            const fresh = new Map([
+              ...(captains || []).map(c => [c.userId, regToPlayer(c, true)]),
+              ...(pool || []).map(p => [p.userId, regToPlayer(p, false)]),
+            ]);
+            const synced = (saved.players || []).flatMap(p => {
+              if (isManualPlayer(p)) return [p];
+              const f = fresh.get(p.id);
+              if (!f) return []; // no longer approved for this tournament
+              const { isCaptain, ...rest } = p; // eslint-disable-line no-unused-vars
+              return [{ ...rest, ...f, status: p.status, soldTo: p.soldTo, soldPrice: p.soldPrice }];
+            });
+            const players = [...synced, ...added];
+            const merged = JSON.stringify(players) === JSON.stringify(saved.players || [])
+              ? saved
+              : { ...saved, players };
             // Don't stomp an edit that hasn't finished writing yet.
             const local = stateRef.current;
             if (local && local.stamp && merged.stamp && local.stamp > merged.stamp) return;
