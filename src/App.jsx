@@ -3099,6 +3099,13 @@ async function voltNotify(rows) {
 const NOTIF_GLYPH = { role: "◆", approved: "✓", rejected: "✕", captain: "★", settled: "🏆", weekend_open: "▸", suspension: "⚠", new_application: "◈", sub_request: "⇄", sub_in: "✓", sub_filled: "⇄" };
 const NOTIF_COLOR = { role: "#f5c453", approved: "#3ddc84", rejected: "#ff4655", captain: "#f5c453", settled: "#f5c453", weekend_open: "#3ddc84", suspension: "#ff4655", new_application: "#f5c453", sub_request: "#f5c453", sub_in: "#3ddc84", sub_filled: "#7da6ff" };
 
+// Tapping a notification takes you to where it came from. The bell lives in
+// the hub and inside a tournament, so it only announces the click; whichever
+// screen is up (WeekendSchedule or WeekendApp) does the navigating.
+function notifGo(r) {
+  window.dispatchEvent(new CustomEvent("volt:notif-go", { detail: { kind: r.kind, eventId: r.event_id || null } }));
+}
+
 function NotifBell() {
   const narrow = useNarrow(640);   // phones: the panel spans the screen instead of hanging off the bell
   const [rows, setRows] = useState([]);
@@ -3140,7 +3147,11 @@ function NotifBell() {
           {rows.length === 0 && <p style={{ fontSize: 12.5, color: "rgba(200,215,255,0.45)", margin: 0 }}>Nothing yet — league news lands here.</p>}
           <div style={{ display: "grid", gap: 6 }}>
             {rows.map(r => (
-              <div key={r.id} style={{ display: "flex", gap: 10, padding: "9px 10px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(120,150,220,0.14)", clipPath: SHELL_NOTCH(6) }}>
+              <div key={r.id} role="button" tabIndex={0} className="vg-row-x"
+                onClick={() => { setOpen(false); notifGo(r); }}
+                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(false); notifGo(r); } }}
+                title={r.event_id ? "Open the tournament" : "Open the league hub"}
+                style={{ display: "flex", gap: 10, padding: "9px 10px", cursor: "pointer", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(120,150,220,0.14)", clipPath: SHELL_NOTCH(6) }}>
                 <span style={{ color: NOTIF_COLOR[r.kind] || "#5b8dff", fontWeight: 700, fontSize: 13, width: 16, textAlign: "center" }}>{NOTIF_GLYPH[r.kind] || "▪"}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "#ecf3ff" }}>{r.title}</div>
@@ -6186,6 +6197,22 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
     __sb.rpc("is_platform_admin").then(({ data }) => ok && setIsOperator(!!data))
       .catch(() => {});
     return () => { ok = false; };
+  }, []);
+  // A notification tapped here (or inside a tournament, which hands it back
+  // through __VOLT.pendingNotif) opens the tournament it is about.
+  const onEnterRef = useRef(onEnter); onEnterRef.current = onEnter;
+  useEffect(() => {
+    if (!HAS_SUPABASE) return;
+    const go = async (d) => {
+      if (!d?.eventId) { setPageRaw("overview"); return; }
+      const { data: ev } = await __sb.from("events").select("*").eq("id", d.eventId).maybeSingle();
+      if (ev) onEnterRef.current(ev);
+    };
+    const on = (e) => go(e.detail);
+    window.addEventListener("volt:notif-go", on);
+    const pend = window.__VOLT.pendingNotif;
+    if (pend) { window.__VOLT.pendingNotif = null; go(pend); }
+    return () => window.removeEventListener("volt:notif-go", on);
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

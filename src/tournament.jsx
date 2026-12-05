@@ -9732,6 +9732,24 @@ function WeekendApp({ auth, event, isHost, isTrueHost, account, onSignOut, onBac
     return () => { mq.removeEventListener ? mq.removeEventListener("change", on) : mq.removeListener(on); };
   }, []);
   useEffect(() => { setRegView(initialView ? "app" : (isHost ? "gate" : "app")); setMatchView(false); }, [phase]);
+  // A tapped notification: this tournament → the right screen here; anything
+  // else → back to the hub, which opens it (see NotifBell in App.jsx).
+  const notifRef = useRef(null);
+  notifRef.current = { evId: ev?.id, isHost, onBack };
+  useEffect(() => {
+    const on = (e) => {
+      const d = e.detail || {}; const c = notifRef.current;
+      if (d.eventId && d.eventId === c.evId) {
+        setMatchView(false);
+        setRegView(c.isHost && (d.kind === "new_application" || d.kind === "withdrawn") ? "gate" : "app");
+        return;
+      }
+      window.__VOLT.pendingNotif = d;
+      c.onBack && c.onBack();
+    };
+    window.addEventListener("volt:notif-go", on);
+    return () => window.removeEventListener("volt:notif-go", on);
+  }, []);
 
   // Poll the tournament's phase so players follow the host's transitions live.
   useEffect(() => {
