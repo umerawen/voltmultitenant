@@ -5017,9 +5017,26 @@ function DraftApp({ auth, browse, chrome, initialView }) {
               return [{ ...rest, ...f, status: p.status, soldTo: p.soldTo, soldPrice: p.soldPrice }];
             });
             const players = [...synced, ...added];
+            // Teams follow the captains too, so the Locker Room shows one per
+            // captain during sign-ups instead of waiting for the draft to open.
+            // A team keeps its id, name and colour while its captain stays;
+            // hand-made teams (no captain account) are left as they are.
+            // Nothing is bought yet, so this never touches a roster.
+            let teams = saved.teams || [];
+            if ((captains || []).length >= MIN_TEAMS && !teams.some(t => t.roster && t.roster.length)) {
+              const prior = {};
+              teams.forEach(t => { if (t.captainUserId) prior[t.captainUserId] = t; });
+              const built = keepTeamIds(freshState((captains || []).map(c =>
+                prior[c.userId]?.name ? { ...c, teamName: prior[c.userId].name } : c), []), saved);
+              teams = [
+                ...built.teams.map(t => { const o = prior[t.captainUserId]; return o ? { ...t, ...o, id: t.id, captain: t.captain, captainUserId: t.captainUserId, name: o.name || t.name } : t; }),
+                ...teams.filter(t => !t.captainUserId),
+              ];
+            }
             const merged = JSON.stringify(players) === JSON.stringify(saved.players || [])
+                && JSON.stringify(teams) === JSON.stringify(saved.teams || [])
               ? saved
-              : { ...saved, players };
+              : { ...saved, players, teams };
             // Don't stomp an edit that hasn't finished writing yet.
             const local = stateRef.current;
             if (local && local.stamp && merged.stamp && local.stamp > merged.stamp) return;
