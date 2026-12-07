@@ -2320,6 +2320,24 @@ function PaidChip({ userId, compact = false }) {
   );
 }
 
+// Dota build: "N / M paid" beside the Scout Hub player count, staff only.
+// Counts the players on the board who have a registration (hand-added ones don't).
+function PaidCount({ players }) {
+  const [, bump] = useState(0);
+  const staff = !!window.__VOLT.isStaff && HAS_SUPABASE;
+  useEffect(() => {
+    if (!staff) return;
+    const f = () => bump(n => n + 1);
+    PAID.subs.add(f); paidLoad();
+    return () => { PAID.subs.delete(f); };
+  }, [staff]);
+  if (!staff || PAID.ev !== window.__VOLT.weekendId) return null;
+  const rows = (players || []).map(p => PAID.map[p.id]).filter(Boolean);
+  if (!rows.length) return null;
+  const n = rows.filter(r => r.paid).length;
+  return <span style={{ color: n === rows.length ? "#3ddc84" : "#ff8f9a" }}>{n} / {rows.length} paid</span>;
+}
+
 // The phone list's single number on the right: GPM from OpenDota.
 function PoolCardGpm({ p }) {
   const st = useDotaLite(p.steam, p.tracker);
@@ -7085,7 +7103,7 @@ function DraftApp({ auth, browse, chrome, initialView }) {
           </div>
           <h2 className="font-bold uppercase" style={{ fontFamily: "'Tungsten','Rajdhani',sans-serif", fontSize: "clamp(2.6rem,5vw,3.8rem)", lineHeight: 0.9, letterSpacing: "0.04em", color: "#f4f8ff" }}>Scout <span style={{ color: "#3d7bff" }}>Hub</span></h2>
         </div>
-        <span className="text-sm" style={{ color: "rgba(200,215,255,0.5)", fontFamily: "'IBM Plex Mono',monospace" }}>{filtered.length} / {state.players.length} players</span>
+        <span className="text-sm flex flex-col items-end gap-0.5" style={{ color: "rgba(200,215,255,0.5)", fontFamily: "'IBM Plex Mono',monospace" }}><span>{filtered.length} / {state.players.length} players</span><PaidCount players={state.players} /></span>
       </div>
       <p className="hidden sm:block text-sm mb-5" style={{ color: "rgba(200,215,255,0.5)" }}>Tap any operator to open their full scouting file with a performance radar.</p>
       <style>{DASH_CSS}</style>
