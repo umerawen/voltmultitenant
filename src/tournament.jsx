@@ -188,6 +188,11 @@ function keepTeamIds(built, prior) {
   return built;
 }
 
+// A name a captain or host chose, as opposed to a default: the old "TEAM 01"
+// numbering or "Team <captain>". Defaults are regenerated, so a captain who
+// changes their display name (or a swapped captain) gets a matching team name.
+const customTeamName = (n, cap) => !!n && !/^TEAM \d+$/.test(n) && n !== `Team ${cap}`;
+
 function freshState(captains, poolPlayers) {  // captains: optional [{ userId, name, teamName? }] from the real community.
   // When present, teams are built from real registered captains (each tied to a
   // userId so login-based seat claiming maps to the right seat). Otherwise the
@@ -201,7 +206,7 @@ function freshState(captains, poolPlayers) {  // captains: optional [{ userId, n
   // still listed below, so the Scout Hub fills up from the first registration.
   const teamDefs = capList.length >= MIN_TEAMS
     ? capList.map((c, i) => ({
-        name: c.teamName || `TEAM ${String(i + 1).padStart(2, "0")}`,
+        name: c.teamName || `Team ${c.name || String(i + 1).padStart(2, "0")}`,
         captain: c.name,
         captainUserId: c.userId,
         hue: teamHue(i),
@@ -5027,9 +5032,9 @@ function DraftApp({ auth, browse, chrome, initialView }) {
               const prior = {};
               teams.forEach(t => { if (t.captainUserId) prior[t.captainUserId] = t; });
               const built = keepTeamIds(freshState((captains || []).map(c =>
-                prior[c.userId]?.name ? { ...c, teamName: prior[c.userId].name } : c), []), saved);
+                customTeamName(prior[c.userId]?.name, prior[c.userId]?.captain) ? { ...c, teamName: prior[c.userId].name } : c), []), saved);
               teams = [
-                ...built.teams.map(t => { const o = prior[t.captainUserId]; return o ? { ...t, ...o, id: t.id, captain: t.captain, captainUserId: t.captainUserId, name: o.name || t.name } : t; }),
+                ...built.teams.map(t => { const o = prior[t.captainUserId]; return o ? { ...t, ...o, id: t.id, captain: t.captain, captainUserId: t.captainUserId, name: customTeamName(o.name, o.captain) ? o.name : t.name } : t; }),
                 ...teams.filter(t => !t.captainUserId),
               ];
             }
@@ -9855,7 +9860,7 @@ function WeekendApp({ auth, event, isHost, isTrueHost, account, onSignOut, onBac
       // Carry over any team names the captains already set, so rebuilding the
       // board from registrations doesn't reset them to the default seeds.
       const priorName = {};
-      (existing?.teams || []).forEach(t => { if (t.captainUserId && t.name) priorName[t.captainUserId] = t.name; });
+      (existing?.teams || []).forEach(t => { if (t.captainUserId && customTeamName(t.name, t.captain)) priorName[t.captainUserId] = t.name; });
       const withNames = captains.map(c => (priorName[c.userId] ? { ...c, teamName: priorName[c.userId] } : c));
       // freshState decides for itself whether there are enough captains to form
       // teams, so one call covers both cases — and either way every registered
@@ -10103,7 +10108,7 @@ function WeekendApp({ auth, event, isHost, isTrueHost, account, onSignOut, onBac
       // Keep custom team names through an explicit rebuild too.
       const prior = await readState();
       const priorName = {};
-      (prior?.teams || []).forEach(t => { if (t.captainUserId && t.name) priorName[t.captainUserId] = t.name; });
+      (prior?.teams || []).forEach(t => { if (t.captainUserId && customTeamName(t.name, t.captain)) priorName[t.captainUserId] = t.name; });
       const withNames = captains.map(c => (priorName[c.userId] ? { ...c, teamName: priorName[c.userId] } : c));
       await writeState(keepTeamIds(freshState(withNames, pool), prior));
       window.location.reload();
