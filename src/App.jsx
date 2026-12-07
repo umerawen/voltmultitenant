@@ -539,16 +539,16 @@ function visInterval(fn, activeMs, hiddenMs) {
 
 
 
-// Dota 2 medals. Opening bids match volt_rank_bid() in the database.
+// Dota 2 medals. Opening bids match volt_rank_bid(rank, 'dota') in the database.
 const RANKS = {
-  Herald:    { bid: 300,  c: "#8d97a8", glow: "rgba(141,151,168,0.45)" },
-  Guardian:  { bid: 500,  c: "#9fb6a0", glow: "rgba(159,182,160,0.45)" },
-  Crusader:  { bid: 800,  c: "#c08a52", glow: "rgba(192,138,82,0.45)" },
-  Archon:    { bid: 1100, c: "#3be8d8", glow: "rgba(59,232,216,0.45)" },
-  Legend:    { bid: 1500, c: "#3ddc84", glow: "rgba(61,220,132,0.50)" },
-  Ancient:   { bid: 2000, c: "#5b8dff", glow: "rgba(91,141,255,0.50)" },
-  Divine:    { bid: 2600, c: "#c08bff", glow: "rgba(192,139,255,0.50)" },
-  Immortal:  { bid: 3500, c: "#ff4d6d", glow: "rgba(255,77,109,0.55)" },
+  Herald:    { bid: 100,  c: "#8d97a8", glow: "rgba(141,151,168,0.45)" },
+  Guardian:  { bid: 300,  c: "#9fb6a0", glow: "rgba(159,182,160,0.45)" },
+  Crusader:  { bid: 500,  c: "#c08a52", glow: "rgba(192,138,82,0.45)" },
+  Archon:    { bid: 700,  c: "#3be8d8", glow: "rgba(59,232,216,0.45)" },
+  Legend:    { bid: 1100, c: "#3ddc84", glow: "rgba(61,220,132,0.50)" },
+  Ancient:   { bid: 1600, c: "#5b8dff", glow: "rgba(91,141,255,0.50)" },
+  Divine:    { bid: 2000, c: "#c08bff", glow: "rgba(192,139,255,0.50)" },
+  Immortal:  { bid: 2500, c: "#ff4d6d", glow: "rgba(255,77,109,0.55)" },
 };
 const RANK_LIST = Object.keys(RANKS);
 const rankOf = (r) => RANKS[r] || RANKS.Crusader;
