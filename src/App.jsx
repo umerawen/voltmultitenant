@@ -4050,9 +4050,10 @@ function DiscordAnnounce({ eventId, communityId, phase }) {
   }, []);
   const regOpen = phase === "registration_open";
   const settled = phase === "settled";
+  // Dota build: captains only, and anyone signed up who hasn't paid the entry fee.
   const SCOPES = regOpen
-    ? [["approved", "Already signed up"], ["unregistered", "Not signed up yet"], ["all", "Whole league"]]
-    : [["approved", "Already signed up"], ["all", "Whole league"]];
+    ? [["approved", "Already signed up"], ["captains", "Captains"], ["unpaid", "Haven't paid"], ["unregistered", "Not signed up yet"], ["all", "Whole league"]]
+    : [["approved", "Already signed up"], ["captains", "Captains"], ["unpaid", "Haven't paid"], ["all", "Whole league"]];
   // Each reply set is one row of real Discord buttons. Showing the exact labels
   // means the host knows what lands, instead of guessing from ours.
   const REPLIES = [
