@@ -2369,7 +2369,6 @@ function PlayerCard({ player, lite = false }) {
         <div className="absolute inset-0 pointer-events-none" style={{ background: "repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 4px)" }} />
         <div className="flex items-center justify-between px-5 pt-5">
           <span className="text-xs uppercase tracking-widest font-semibold" style={{ color: r.c, fontFamily: "'Rajdhani',sans-serif" }}>// SCOUT FILE</span>
-          <span className="text-xs uppercase tracking-widest" style={{ color: "rgba(236,243,255,0.4)" }}>{ROLE_GLYPH[player.role]} {player.role}</span>
         </div>
         <div className="relative flex flex-col items-center pt-8 pb-5 mt-4 mx-3 rounded-xl overflow-hidden"
           style={{ background: `linear-gradient(115deg, rgba(255,70,85,0.34), rgba(157,107,255,0.22) 60%, rgba(0,229,255,0.10))`, border: "1px solid rgba(255,255,255,0.08)" }}>
@@ -2380,7 +2379,14 @@ function PlayerCard({ player, lite = false }) {
           <div className={lite ? "" : "float-soft"}><RankCrest rank={player.rank} div={player.rankDiv} /></div>
           <h2 className="relative mt-6 text-5xl font-bold uppercase leading-none text-center px-4"
             style={{ fontFamily: "'Rajdhani',sans-serif", color: "#ecf3ff", letterSpacing: "0.04em", textShadow: `0 0 24px ${r.glow}` }}>{player.name}</h2>
-          <div className="relative mt-4 flex items-center gap-3 pb-2">
+          {player.role && (
+            <span className="relative mt-4 inline-flex items-center gap-2 px-4 py-1.5 rounded-md uppercase font-bold"
+              style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: "0.14em", color: "#ecf3ff",
+                background: "rgba(8,11,20,0.55)", border: `1px solid ${r.c}aa`, boxShadow: `0 0 14px ${r.glow}` }}>
+              <span style={{ color: r.c }}>{ROLE_GLYPH[player.role]}</span>{player.role}
+            </span>
+          )}
+          <div className="relative mt-3 flex items-center gap-3 pb-2">
             <span className="uppercase tracking-widest font-semibold" style={{ color: r.c, fontFamily: "'Rajdhani',sans-serif", textShadow: `0 0 10px ${r.glow}` }}>{rankLabel(player.rank, player.rankDiv)}</span>
             <span style={{ color: "rgba(236,243,255,0.35)" }}>·</span>
             <span className="uppercase tracking-widest text-sm" style={{ color: "rgba(236,243,255,0.75)" }}>{player.agent}</span>
@@ -2432,7 +2438,13 @@ function PlayerCardCompact({ player }) {
         <div className="min-w-0 flex-1">
           <div className="truncate" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, textTransform: "uppercase", lineHeight: 0.95, color: "#ecf3ff", textShadow: `0 0 20px ${r.glow}` }}>{player.name}</div>
           <div className="truncate" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 12.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 6, color: "rgba(236,243,255,0.6)" }}>
-            <span style={{ color: r.c }}>{rankLabel(player.rank, player.rankDiv)}</span>{player.role ? ` · ${player.role}` : ""}{player.agent ? ` · ${player.agent}` : ""}</div>
+            <span style={{ color: r.c }}>{rankLabel(player.rank, player.rankDiv)}</span>{player.agent ? ` · ${player.agent}` : ""}</div>
+          {player.role && (
+            <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded uppercase font-bold"
+              style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: "0.12em", color: "#ecf3ff", background: "rgba(8,11,20,0.55)", border: `1px solid ${r.c}aa` }}>
+              <span style={{ color: r.c }}>{ROLE_GLYPH[player.role]}</span>{player.role}
+            </span>
+          )}
         </div>
       </div>
       {st.length > 0 && (
