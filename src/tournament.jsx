@@ -607,6 +607,82 @@ function playoffPreview(t) {
   return { ko, semis, final };
 }
 
+// ── Double elimination after two groups (playoff "de") ──────────────────────
+// The top three of each group go through. Group winners wait in the upper
+// semis; second and third play the upper quarters against the other group.
+// A first loss drops a team to the lower bracket, a second knocks it out; the
+// upper and lower champions meet in the grand final. Stored in t.ko (one array
+// per round, each match labelled) plus t.final, so every reader of the board —
+// score entry, predictions, the Discord bot, the database — sees ordinary
+// knockout matches. The whole bracket exists from the start with empty slots,
+// so the host can time every match before the teams are known.
+const DE_ROUNDS = [
+  [["uq1", "Upper quarterfinal 1", "upper"], ["uq2", "Upper quarterfinal 2", "upper"]],
+  [["us1", "Upper semifinal 1", "upper"], ["us2", "Upper semifinal 2", "upper"]],
+  [["uf", "Upper final", "upper"], ["lr1", "Lower round 1 · match 1", "lower"], ["lr2", "Lower round 1 · match 2", "lower"]],
+  [["lsf", "Lower semifinal", "lower"]],
+  [["lf", "Lower final", "lower"]],
+];
+const DE_SHORT = { uq1: "Upper QF 1", uq2: "Upper QF 2", us1: "Upper SF 1", us2: "Upper SF 2", uf: "Upper final",
+  lr1: "Lower R1 · 1", lr2: "Lower R1 · 2", lsf: "Lower semi", lf: "Lower final" };
+// Where each side of each match comes from: ["seed", group, place] | ["w", id] | ["l", id].
+// Lower round 1 crosses over (semi 1's loser meets quarter 2's), so nobody
+// replays the team that just knocked them down.
+const DE_FEED = {
+  uq1: [["seed", 1, 1], ["seed", 0, 2]], uq2: [["seed", 0, 1], ["seed", 1, 2]],
+  us1: [["seed", 0, 0], ["w", "uq1"]], us2: [["seed", 1, 0], ["w", "uq2"]],
+  uf: [["w", "us1"], ["w", "us2"]],
+  lr1: [["l", "us1"], ["l", "uq2"]], lr2: [["l", "us2"], ["l", "uq1"]],
+  lsf: [["w", "lr1"], ["w", "lr2"]],
+  lf: [["l", "uf"], ["w", "lsf"]],
+  final: [["w", "uf"], ["w", "lf"]],
+};
+const DE_ORDER = ["uq1", "uq2", "us1", "us2", "uf", "lr1", "lr2", "lsf", "lf", "final"];
+const PLACE = ["1st", "2nd", "3rd"];
+// What to show in an empty slot, e.g. "Group B · 2nd" or "Loser of Upper SF 1".
+function deSlotLabel(t, id, side) {
+  const f = DE_FEED[id]?.[side];
+  if (!f) return undefined;
+  if (f[0] === "seed") return `${t.groups?.[f[1]]?.name || "Group"} · ${PLACE[f[2]]}`;
+  return `${f[0] === "w" ? "Winner" : "Loser"} of ${DE_SHORT[f[1]]}`;
+}
+function dePos(t, id) {
+  for (let r = 0; r < (t.ko || []).length; r++) {
+    const i = (t.ko[r] || []).findIndex((m) => m?.id === id);
+    if (i >= 0) return [r, i];
+  }
+  return null;
+}
+function syncDoubleElim(t, groups) {
+  const allDone = groups.length === 2 && groups.every((g) => g.done && g.rows.length >= 3);
+  const have = {};
+  (t.ko || []).forEach((r) => (r || []).forEach((m) => { if (m?.id) have[m.id] = m; }));
+  t.ko = DE_ROUNDS.map((r) => r.map(([id, label, side]) => {
+    const m = have[id] || { id, teamA: null, teamB: null, bo: t.bo, maps: [], done: false, winner: null };
+    m.label = label; m.side = side;
+    return m;
+  }));
+  if (!t.final) t.final = { id: "final", teamA: null, teamB: null, bo: finalBoOf(t), maps: [], done: false, winner: null, scheduledAt: t.slotTimes?.final || null };
+  t.final.label = "Grand final";
+  const get = (id) => (id === "final" ? t.final : have[id] || t.ko.flat().find((m) => m.id === id));
+  const W = (id) => { const m = get(id); return m?.done ? m.winner || null : null; };
+  const L = (id) => { const m = get(id); return m?.done && m.winner ? (m.winner === m.teamA ? m.teamB : m.teamA) : null; };
+  const from = (f) => (f[0] === "seed" ? (allDone ? groups[f[1]].rows[f[2]]?.teamId || null : null) : f[0] === "w" ? W(f[1]) : L(f[1]));
+  for (const id of DE_ORDER) {
+    const m = get(id), [fa, fb] = DE_FEED[id];
+    const a = from(fa), b = from(fb);
+    if (m.teamA !== a || m.teamB !== b) {
+      // A seeded match that was already played keeps its result if an earlier
+      // group score is corrected (same rule as the semis). Anywhere else, a
+      // result recorded between two other teams means nothing for the new pair.
+      if (!(m.done && fa[0] === "seed")) {
+        m.teamA = a; m.teamB = b; m.maps = []; m.winner = null; m.done = false; delete m.forfeit;
+      }
+    }
+    resolveMatch(m);
+  }
+}
+
 // Group stage → knockout: seeds the semis (and any rounds before them) from
 // the finished group tables, and the final from the semis. Pure: board in, board out.
 function syncFinal(s, t) {
@@ -625,6 +701,11 @@ function syncFinal(s, t) {
   // groups. Three or four groups always need semis — a final only has room
   // for two group winners, and the old code silently dropped the rest.
   if (t.groups.length > 2) t.playoff = "semis";
+  if (t.playoff === "de") {
+    t.semis = null; t.koSeed = null;
+    syncDoubleElim(t, groups);
+    return;
+  }
   const wantSemis = t.playoff === "semis" || (t.playoff == null && t.groups.length === 2);
   // Top one or two from each group. More than four qualifiers (five+ groups,
   // or the top two from three+ groups) adds knockout rounds before the semis.
@@ -1921,7 +2002,7 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
   // aren't decided yet (a semifinal is still a match to play), but not byes.
   const allFx = tournamentMatches(t).filter((m) => !m.bye && !(m.done && (m.teamA == null) !== (m.teamB == null)));
   const playedFx = allFx.filter((m) => m.done).length;
-  const nextFx = allFx.filter((m) => !m.done && m.scheduledAt).sort((x, y) => new Date(x.scheduledAt) - new Date(y.scheduledAt))[0];
+  const nextFx = allFx.filter((m) => !m.done && m.scheduledAt && m.teamA && m.teamB).sort((x, y) => new Date(x.scheduledAt) - new Date(y.scheduledAt))[0];
   const H = champion ? "#ffd166" : "#3d7bff";
 
   return (
@@ -1955,6 +2036,7 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
           // its current state, which reads as the action — pressing a button
           // labelled "Semis + final" turned semis OFF.
           const semis = t.playoff === "semis" || t.playoff == null;
+          const de = t.playoff === "de";
           const opt = (on, label, mode, tip) => (
             <button key={mode} onClick={() => actions.tSetPlayoff(mode)} title={tip}
               className="text-xs uppercase tracking-widest px-3 py-1.5"
@@ -1969,7 +2051,8 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
             <span className="inline-flex items-center gap-2">
               <span className="text-xs uppercase tracking-widest" style={{ color: "rgba(200,215,255,0.4)", fontFamily: "'Rajdhani',sans-serif" }}>Playoff</span>
               {opt(semis, "Semis + final", "semis", "Top two from each group. Winner of A plays runner-up of B, and vice versa.")}
-              {opt(!semis, "Final only", "final", "Group winners go straight to the final. Runners-up are eliminated.")}
+              {opt(!semis && !de, "Final only", "final", "Group winners go straight to the final. Runners-up are eliminated.")}
+              {opt(de, "Top 3 + double elim", "de", "Top three from each group. Group winners start in the upper semis; lose once and you drop to the lower bracket, lose twice and you're out.")}
             </span>
           );
         })()}
@@ -2007,7 +2090,7 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
             {t.groups.map((g) => (
               <div key={g.id} className="flex flex-col gap-4">
                 <TPanel title={`${g.name} · Standings`}>
-                  <TStandings teamIds={g.teamIds} matches={t.matches[g.id] || []} overrides={t.overrides} teamOf={teamOf} advance={(t.playoff === "semis" && t.groups.length === 2) || (t.groups.length > 2 && t.advance === 2) ? 2 : 1} />
+                  <TStandings teamIds={g.teamIds} matches={t.matches[g.id] || []} overrides={t.overrides} teamOf={teamOf} advance={t.playoff === "de" && t.groups.length === 2 ? 3 : (t.playoff === "semis" && t.groups.length === 2) || (t.groups.length > 2 && t.advance === 2) ? 2 : 1} />
                 </TPanel>
                 <TPanel title={`${g.name} · Matches`}>
                   <div className="flex flex-col gap-2">
@@ -2042,7 +2125,46 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
               </TPanel>
             );
           })}
-          {t.ko?.length > 0 && t.ko.map((r, ri) => {
+          {/* top 3 + double elimination: upper bracket, lower bracket */}
+          {t.playoff === "de" && t.ko?.length > 0 && (() => {
+            const card = (id) => {
+              const pos = dePos(t, id); if (!pos) return null;
+              const m = t.ko[pos[0]][pos[1]];
+              return <TMatchRow key={id} match={m} locator={{ kind: "ko", round: pos[0], idx: pos[1] }} teamOf={teamOf} isAdmin={isAdmin}
+                stage={m.label} slotA={deSlotLabel(t, id, 0)} slotB={deSlotLabel(t, id, 1)} {...A} />;
+            };
+            const col = (title, ids) => (
+              <div className="flex flex-col gap-3 min-w-0">
+                <div className="text-[11px] uppercase font-bold" style={{ letterSpacing: "0.22em", color: "rgba(200,215,255,0.45)", fontFamily: "'Rajdhani',sans-serif" }}>{title}</div>
+                <div className="flex-1 flex flex-col gap-3 justify-center">{ids.map(card)}</div>
+              </div>
+            );
+            return (
+              <>
+                <TPanel hue="#7da6ff" title="Upper bracket" className="mb-6">
+                  <p className="text-xs mb-4" style={{ color: "rgba(200,215,255,0.45)", marginTop: -6 }}>
+                    Top three from each group. Group winners start in the semis; 2nd and 3rd play the quarters against the other group. Lose once and you drop to the lower bracket.
+                  </p>
+                  <div className="grid gap-4 lg:grid-cols-3">
+                    {col("Quarterfinals", ["uq1", "uq2"])}
+                    {col("Semifinals", ["us1", "us2"])}
+                    {col("Upper final", ["uf"])}
+                  </div>
+                </TPanel>
+                <TPanel hue="#3ddc84" title="Lower bracket" className="mb-6">
+                  <p className="text-xs mb-4" style={{ color: "rgba(200,215,255,0.45)", marginTop: -6 }}>
+                    One more loss and you're out. The upper final's loser joins in the lower final.
+                  </p>
+                  <div className="grid gap-4 lg:grid-cols-3">
+                    {col("Round 1", ["lr1", "lr2"])}
+                    {col("Semifinal", ["lsf"])}
+                    {col("Lower final", ["lf"])}
+                  </div>
+                </TPanel>
+              </>
+            );
+          })()}
+          {t.playoff !== "de" && t.ko?.length > 0 && t.ko.map((r, ri) => {
             const name = ri === t.ko.length - 1 ? "Quarterfinal" : "Round of 16";
             const real = r.map((m, mi) => [m, mi]).filter(([m]) => !m.bye);
             return (
@@ -2088,7 +2210,8 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
           <TPanel hue="#ffd166" title="★ Grand final" right={isAdmin ? <FinalBoPicker t={t} onPick={actions.tSetFinalBo} /> : null}>
             <div className="max-w-xl mx-auto">
               {t.final
-                ? <TMatchRow match={t.final} locator={{ kind: "final" }} teamOf={teamOf} isAdmin={isAdmin} stage="Grand final" big {...A} />
+                ? <TMatchRow match={t.final} locator={{ kind: "final" }} teamOf={teamOf} isAdmin={isAdmin} stage="Grand final" big
+                    slotA={t.playoff === "de" ? "Upper bracket winner" : undefined} slotB={t.playoff === "de" ? "Lower bracket winner" : undefined} {...A} />
                 : preview && <SlotCard m={preview.final} teamOf={teamOf} bo={finalBoOf(t)} stage="Grand final" big
                     at={t.slotTimes?.final || null} onSetTime={isAdmin ? (iso) => actions.tSetSlotTime("final", iso) : null} />}
             </div>
@@ -6041,10 +6164,10 @@ function DraftApp({ auth, browse, chrome, initialView }) {
     const t = s.tournament;
     if (!t || t.format !== "group") return s;
     if (t.final?.done || (t.semis || []).some((m) => m.done) || (t.ko || []).some((r) => r.some((m) => m.done && !m.bye))) return s;
-    t.playoff = mode === "semis" ? "semis" : "final";
+    t.playoff = mode === "semis" ? "semis" : mode === "de" && (t.groups || []).length === 2 ? "de" : "final";
     t.semis = null; t.final = null; t.ko = null; t.koSeed = null;
     syncFinal(s, t);
-    s.log.unshift(`Playoff set to ${t.playoff === "semis" ? "semis + final" : "straight final"}`);
+    s.log.unshift(`Playoff set to ${t.playoff === "semis" ? "semis + final" : t.playoff === "de" ? "top 3 + double elimination" : "straight final"}`);
     s.log = s.log.slice(0, 8);
     return s;
   }, true);

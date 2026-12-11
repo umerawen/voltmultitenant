@@ -355,9 +355,9 @@ function allMatches(t) {
     }
   }
   const K = (t.ko || []).length;           // group-stage knockout rounds before the semis
-  (t.ko || []).forEach((r, i) => (r || []).forEach((m) => !m?.bye && push(m, i === K - 1 ? "Quarterfinal" : "Round of 16")));
+  (t.ko || []).forEach((r, i) => (r || []).forEach((m) => !m?.bye && push(m, m.label || (i === K - 1 ? "Quarterfinal" : "Round of 16"))));
   (t.semis || []).forEach((m) => push(m, "Semifinal"));
-  if (t.final) push(t.final, "Final");
+  if (t.final) push(t.final, t.final.label || "Final");
   const R = (t.rounds || []).length;
   (t.rounds || []).forEach((r, i) => (r || []).forEach((m) =>
     !m?.bye && push(m, i === R - 1 ? "Final" : i === R - 2 ? "Semifinal" : `Round ${i + 1}`)));
@@ -452,8 +452,8 @@ function standingsText(b) {
 
   // Playoffs after a table stage.
   const K = (t.ko || []).length;
-  const ko = [...(t.ko || []).flatMap((r, i) => (r || []).filter((m) => !m?.bye).map((m) => [i === K - 1 ? "Quarterfinal" : "Round of 16", m])),
-    ...(t.semis || []).map((m) => ["Semifinal", m]), ...(t.final ? [["Final", t.final]] : [])]
+  const ko = [...(t.ko || []).flatMap((r, i) => (r || []).filter((m) => !m?.bye).map((m) => [m.label || (i === K - 1 ? "Quarterfinal" : "Round of 16"), m])),
+    ...(t.semis || []).map((m) => ["Semifinal", m]), ...(t.final ? [[t.final.label || "Final", t.final]] : [])]
     .filter(([, m]) => m && (m.teamA || m.teamB));
   if (ko.length) parts.push("**Playoffs**\n" + ko.map(([s, m]) => `• ${s}: ${resultLine(m, nameOf)}`).join("\n"));
 
