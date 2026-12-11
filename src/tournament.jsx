@@ -2367,42 +2367,41 @@ function PlayerCard({ player, lite = false }) {
         }}>
         {!lite && <div className="absolute inset-0 pointer-events-none holo-sweep" />}
         <div className="absolute inset-0 pointer-events-none" style={{ background: "repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 4px)" }} />
-        <div className="flex items-center justify-between px-5 pt-5">
-          <span className="text-xs uppercase tracking-widest font-semibold" style={{ color: r.c, fontFamily: "'Rajdhani',sans-serif" }}>// SCOUT FILE</span>
-        </div>
-        <div className="relative flex flex-col items-center pt-8 pb-5 mt-4 mx-3 rounded-xl overflow-hidden"
-          style={{ background: `linear-gradient(115deg, rgba(255,70,85,0.34), rgba(157,107,255,0.22) 60%, rgba(0,229,255,0.10))`, border: "1px solid rgba(255,255,255,0.08)" }}>
-          <span className="absolute pointer-events-none select-none font-bold leading-none"
-            style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 150, right: -10, top: -18, color: "rgba(255,255,255,0.07)", letterSpacing: "-0.04em" }}><DotaCardStats player={player} mark /></span>
-          <span className="absolute pointer-events-none select-none uppercase font-bold"
-            style={{ fontFamily: "'Rajdhani',sans-serif", right: 14, top: 112, fontSize: 12, letterSpacing: 3, color: "rgba(255,255,255,0.18)" }}>GPM</span>
-          <div className={lite ? "" : "float-soft"}><RankCrest rank={player.rank} div={player.rankDiv} /></div>
-          <h2 className="relative mt-6 text-5xl font-bold uppercase leading-none text-center px-4"
-            style={{ fontFamily: "'Rajdhani',sans-serif", color: "#ecf3ff", letterSpacing: "0.04em", textShadow: `0 0 24px ${r.glow}` }}>{player.name}</h2>
-          {player.role && (
-            <span className="relative mt-3 inline-flex items-center gap-2 uppercase font-bold"
-              style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 15, letterSpacing: "0.18em", color: "rgba(236,243,255,0.85)" }}>
-              <span style={{ color: r.c }}>{ROLE_GLYPH[player.role]}</span>{player.role}
+        {/* header: label left, peak rank right — peak is context for a captain,
+            not the number the auction runs on, so it stays quiet up here */}
+        <div className="relative flex items-center justify-between px-5 pt-5" style={{ fontFamily: "'Rajdhani',sans-serif" }}>
+          <span className="text-xs uppercase tracking-widest font-semibold" style={{ color: r.c }}>// SCOUT FILE</span>
+          {player.peakRank && (
+            <span className="flex items-baseline gap-1.5" title="Highest rank ever reached. Does not affect the opening bid.">
+              <span className="uppercase text-[10px] tracking-[0.2em]" style={{ color: "rgba(236,243,255,0.38)" }}>Peak</span>
+              <span className="uppercase text-xs font-semibold tracking-widest" style={{ color: rankOf(player.peakRank).c, opacity: 0.9 }}>{rankLabel(player.peakRank, player.peakRankDiv)}</span>
             </span>
           )}
-          <div className="relative mt-2 flex items-center gap-3 pb-2">
-            <span className="uppercase tracking-widest font-semibold" style={{ color: r.c, fontFamily: "'Rajdhani',sans-serif", textShadow: `0 0 10px ${r.glow}` }}>{rankLabel(player.rank, player.rankDiv)}</span>
-            <span style={{ color: "rgba(236,243,255,0.35)" }}>·</span>
-            <span className="uppercase tracking-widest text-sm" style={{ color: "rgba(236,243,255,0.75)" }}>{player.agent}</span>
+        </div>
+        <div className="relative flex flex-col items-center pt-7 pb-6 mt-4 mx-3 rounded-xl overflow-hidden"
+          style={{ background: `linear-gradient(115deg, rgba(255,70,85,0.34), rgba(157,107,255,0.22) 60%, rgba(0,229,255,0.10))`, border: "1px solid rgba(255,255,255,0.08)" }}>
+          <span className="absolute pointer-events-none select-none font-bold leading-none"
+            style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 150, right: -10, top: -18, color: "rgba(255,255,255,0.06)", letterSpacing: "-0.04em" }}><DotaCardStats player={player} mark /></span>
+          <div className={lite ? "" : "float-soft"}><RankCrest rank={player.rank} div={player.rankDiv} /></div>
+          <h2 className="relative mt-5 text-5xl font-bold uppercase leading-none text-center px-4"
+            style={{ fontFamily: "'Rajdhani',sans-serif", color: "#ecf3ff", letterSpacing: "0.04em", textShadow: `0 0 24px ${r.glow}` }}>{player.name}</h2>
+          {/* rank and role side by side, same size, so the line sits even */}
+          <div className="relative mt-4 flex items-center justify-center gap-3 uppercase font-bold"
+            style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 15, letterSpacing: "0.16em" }}>
+            <span style={{ color: r.c, textShadow: `0 0 10px ${r.glow}` }}>{rankLabel(player.rank, player.rankDiv)}</span>
+            {player.role && <>
+              <span style={{ width: 1, height: 14, background: "rgba(236,243,255,0.25)" }} />
+              <span className="flex items-center gap-1.5" style={{ color: "rgba(236,243,255,0.9)" }}><span style={{ color: r.c }}>{ROLE_GLYPH[player.role]}</span>{player.role}</span>
+            </>}
           </div>
-          {/* Peak sits under the current rank, deliberately quieter — it's context
-              for a captain, not the number the auction runs on. */}
-          {player.peakRank && (
-            <div className="relative flex items-center gap-2 pb-1" title="Highest rank ever reached. Does not affect the opening bid.">
-              <span className="uppercase text-[10px] tracking-[0.2em]" style={{ color: "rgba(236,243,255,0.35)", fontFamily: "'Rajdhani',sans-serif" }}>Peak</span>
-              <span className="uppercase text-xs font-semibold tracking-widest" style={{ color: rankOf(player.peakRank).c, opacity: 0.85, fontFamily: "'Rajdhani',sans-serif" }}>{rankLabel(player.peakRank, player.peakRankDiv)}</span>
-            </div>
+          {player.agent && player.agent !== "—" && (
+            <p className="relative mt-2 px-6 text-center uppercase text-xs tracking-widest" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, color: "rgba(236,243,255,0.55)" }}>{player.agent}</p>
           )}
         </div>
         <DotaCardStats player={player} />
-        <div className="px-5 pt-5 pb-7">
-          <p className="text-xs uppercase tracking-widest mb-2" style={{ color: "rgba(236,243,255,0.4)" }}>Trophy cabinet</p>
-          <div className="flex flex-wrap items-center gap-2" style={{ minHeight: 40 }}>
+        <div className="mx-5 mt-5 pt-4 pb-6 text-center" style={{ borderTop: "1px solid rgba(255,255,255,0.07)" }}>
+          <p className="text-[11px] uppercase tracking-[0.25em] mb-2.5" style={{ color: "rgba(236,243,255,0.4)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700 }}>Trophy cabinet</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
             {player.trophies > 0 && <Tag hue="#f5c453"><Icon name="trophy" size={12} /> ×{player.trophies} in a row</Tag>}
             {player.badges?.length ? player.badges.map((b, i) => <Tag key={i} hue={i % 2 ? "#00e5ff" : "#9d6bff"}>{b}</Tag>)
               : !player.trophies && <span className="text-sm" style={{ color: "rgba(236,243,255,0.3)" }}>No titles yet — write the first chapter.</span>}
@@ -2437,12 +2436,10 @@ function PlayerCardCompact({ player }) {
         <div className="min-w-0 flex-1">
           <div className="truncate" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, textTransform: "uppercase", lineHeight: 0.95, color: "#ecf3ff", textShadow: `0 0 20px ${r.glow}` }}>{player.name}</div>
           <div className="truncate" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 12.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 6, color: "rgba(236,243,255,0.6)" }}>
-            <span style={{ color: r.c }}>{rankLabel(player.rank, player.rankDiv)}</span>{player.agent ? ` · ${player.agent}` : ""}</div>
-          {player.role && (
-            <span className="inline-flex items-center gap-1.5 mt-1.5 uppercase font-bold"
-              style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13.5, letterSpacing: "0.14em", color: "rgba(236,243,255,0.85)" }}>
-              <span style={{ color: r.c }}>{ROLE_GLYPH[player.role]}</span>{player.role}
-            </span>
+            <span style={{ color: r.c }}>{rankLabel(player.rank, player.rankDiv)}</span>
+            {player.role && <span style={{ color: "rgba(236,243,255,0.9)" }}>{"  ·  "}<span style={{ color: r.c }}>{ROLE_GLYPH[player.role]}</span> {player.role}</span>}</div>
+          {player.agent && player.agent !== "—" && (
+            <div className="truncate" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 3, color: "rgba(236,243,255,0.5)" }}>{player.agent}</div>
           )}
         </div>
       </div>
