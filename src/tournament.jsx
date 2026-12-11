@@ -7274,11 +7274,30 @@ function DraftApp({ auth, browse, chrome, initialView }) {
         {state.teams.map((t) => { const lead = block?.leaderId === t.id; return (
           <div key={t.id} className="shrink-0 flex items-center gap-2.5 px-3.5 py-2 rounded-lg" style={{ background: lead ? "rgba(255,70,85,0.16)" : "rgba(255,255,255,0.04)", border: `1px solid ${lead ? "#ff4655" : t.hue + "44"}` }}>
             <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.hue, boxShadow: `0 0 8px ${t.hue}` }} />
-            <span className="text-sm font-bold uppercase tracking-wide" style={{ fontFamily: "'Rajdhani',sans-serif", color: t.hue }}>{t.name.split(" ")[0]}</span>
+            <span className="text-sm font-bold uppercase tracking-wide truncate max-w-[11rem]" title={t.name} style={{ fontFamily: "'Rajdhani',sans-serif", color: t.hue }}>{t.name}</span>
             <span className="text-base" style={{ fontFamily: "'IBM Plex Mono',monospace", color: "#ecf3ff" }}>{fmt(t.budget)}</span>
           </div>
         ); })}
       </div>
+      {/* players still in the pool, by rank */}
+      {pool.length > 0 && (
+        <div className="flex flex-wrap justify-center items-center gap-x-4 gap-y-1.5 px-4 pt-2 pb-2" style={{ fontFamily: "'Rajdhani',sans-serif" }}>
+          <span className="text-[11px] uppercase tracking-[0.25em] font-bold" style={{ color: "rgba(200,215,255,0.5)" }}>Left in pool · {pool.length}</span>
+          {[...RANK_LIST].reverse().map((r) => {
+            const c = pool.filter((p) => p.rank === r).length;
+            return c ? (
+              <span key={r} className="flex items-center gap-1.5 text-sm font-bold uppercase tracking-wide" style={{ color: rankOf(r).c }}>
+                {r} <span style={{ fontFamily: "'IBM Plex Mono',monospace", color: "#ecf3ff" }}>{c}</span>
+              </span>
+            ) : null;
+          })}
+          {pool.some((p) => !RANKS[p.rank]) && (
+            <span className="text-sm font-bold uppercase tracking-wide" style={{ color: "rgba(200,215,255,0.5)" }}>
+              Unranked <span style={{ fontFamily: "'IBM Plex Mono',monospace", color: "#ecf3ff" }}>{pool.filter((p) => !RANKS[p.rank]).length}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       <div className={railsOn ? "volt-auc-grid" : undefined}>
       {railsOn && <AuctionRail side="left" teams={state.teams.slice(0, Math.ceil(state.teams.length / 2))} players={state.players}
