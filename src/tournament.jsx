@@ -2011,7 +2011,10 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
                 </TPanel>
                 <TPanel title={`${g.name} · Matches`}>
                   <div className="flex flex-col gap-2">
-                    {(t.matches[g.id] || []).map((m, mi) => (
+                    {/* earliest first; matches without a time go last, in their original order */}
+                    {(t.matches[g.id] || []).map((m, i) => ({ m, i, at: Date.parse(m.scheduledAt || "") }))
+                      .sort((a, b) => (isNaN(a.at) ? Infinity : a.at) - (isNaN(b.at) ? Infinity : b.at) || a.i - b.i)
+                      .map(({ m }, mi) => (
                       <TMatchRow key={m.id} match={m} locator={{ kind: "group", groupId: g.id, matchId: m.id }} teamOf={teamOf} isAdmin={isAdmin} stage={`${g.name} · Match ${mi + 1}`} {...A} />
                     ))}
                   </div>
