@@ -10722,9 +10722,6 @@ function MatchReport({ ev, onDone, prefill }) {
     if (!id) { setShotErr("Paste the match ID first."); return; }
     setShotBusy(true); setShotErr(""); setShot(null); setImportNote("");
     try {
-      const sideOf = new Map();
-      (teamOf(tA)?.players || []).concat(extras.A).forEach((p) => sideOf.set(p.id, "A"));
-      (teamOf(tB)?.players || []).concat(extras.B).forEach((p) => sideOf.set(p.id, "B"));
       const pool = [
         ...(teamOf(tA)?.players || []), ...extras.A,
         ...(teamOf(tB)?.players || []), ...extras.B,
@@ -10767,20 +10764,7 @@ function MatchReport({ ev, onDone, prefill }) {
             hd: pl.hero_damage ?? null, matchId: String(m.match_id || id), dur: m.duration ?? null } };
       });
       // Which board team played Radiant: whichever way most matched players say.
-      let aRad = 0, aDire = 0;
-      rows.forEach((x) => {
-        const s = x.playerId && sideOf.get(x.playerId);
-        if (s === "A") x.radiant ? aRad++ : aDire++;
-        if (s === "B") x.radiant ? aDire++ : aRad++;
-      });
-      const A = teamOf(tA), B = teamOf(tB);
-      if (aRad !== aDire && m.radiant_win != null) {
-        const aWon = (aRad > aDire) === !!m.radiant_win;
-        setWinner(aWon ? "A" : "B"); setScoreA(aWon ? "1" : "0"); setScoreB(aWon ? "0" : "1");
-        setImportNote(`${aWon ? A?.name : B?.name} won as ${m.radiant_win ? "Radiant" : "Dire"}.`);
-      } else {
-        setImportNote("Couldn't tell which side each team played. Mark the winner below.");
-      }
+      decideWinner(rows, m.radiant_win == null ? null : !!m.radiant_win);
       setShotUnit("ps");
       setShot(rows);
     } catch (e) {
@@ -10788,6 +10772,84 @@ function MatchReport({ ev, onDone, prefill }) {
     }
     setShotBusy(false);
   }
+
+  // Which board team played Radiant, from the players matched on each side;
+  // then the winner, if the source says which side won.
+  function decideWinner(rows, radiantWin, how) {
+    const sideOf = new Map();
+    (teamOf(tA)?.players || []).concat(extras.A).forEach((p) => sideOf.set(p.id, "A"));
+    (teamOf(tB)?.players || []).concat(extras.B).forEach((p) => sideOf.set(p.id, "B"));
+    let aRad = 0, aDire = 0;
+    rows.forEach((x) => {
+      const s = x.playerId && sideOf.get(x.playerId);
+      if (x.radiant == null) return;
+      if (s === "A") x.radiant ? aRad++ : aDire++;
+      if (s === "B") x.radiant ? aDire++ : aRad++;
+    });
+    const A = teamOf(tA), B = teamOf(tB);
+    if (aRad !== aDire && radiantWin != null) {
+      const aWon = (aRad > aDire) === !!radiantWin;
+      setWinner(aWon ? "A" : "B"); setScoreA(aWon ? "1" : "0"); setScoreB(aWon ? "0" : "1");
+      setImportNote(`${aWon ? A?.name : B?.name} won as ${radiantWin ? "Radiant" : "Dire"}${how ? ` (${how})` : ""}.`);
+    } else {
+      setImportNote("Couldn't tell which side each team played. Mark the winner below.");
+    }
+  }
+
+  // Dota: a pasted or uploaded post-game screenshot, read by the server
+  // (Gemini) into the same review list as the match-ID import.
+  async function readDotaShot(file) {
+    if (!file) return;
+    setShotBusy(true); setShotErr(""); setShot(null); setImportNote("");
+    try {
+      const pool = [
+        ...(teamOf(tA)?.players || []), ...extras.A,
+        ...(teamOf(tB)?.players || []), ...extras.B,
+      ];
+      if (!tA || !tB || !pool.length) throw new Error("Pick the two teams first, then add the screenshot.");
+      const { base64, mimeType } = await downscaleImage(file, 2000);
+      const { data: sess } = await __sb.auth.getSession();
+      const jwt = sess?.session?.access_token;
+      if (!jwt) throw new Error("Session expired — sign in again.");
+      const r = await fetch(apiUrl("/api/read-scoreboard"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ image: base64, mimeType, game: "dota" }),
+      });
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `Reader returned ${r.status}.`);
+      const used = new Set();
+      const rows = (body.rows || []).map((row) => {
+        const m = matchScoreboardName(row.name, pool.filter((p) => !used.has(p.id)));
+        if (m) used.add(m.id);
+        const radiant = row.side === "radiant" ? true : row.side === "dire" ? false : null;
+        return { srcName: [row.name, row.hero, radiant == null ? null : radiant ? "Radiant" : "Dire"].filter(Boolean).join(" · "),
+          playerId: m ? m.id : null, perf: row.perf ?? 0, kills: row.kills ?? 0, deaths: row.deaths ?? 0, assists: row.assists ?? 0, radiant,
+          extra: { ...(row.hero ? { hero: row.hero } : {}), ...(row.xpm ? { xpm: row.xpm } : {}) } };
+      });
+      decideWinner(rows, body.winner === "radiant" ? true : body.winner === "dire" ? false : null, "from the screenshot");
+      setShotUnit("ps");
+      setShot(rows);
+    } catch (e) {
+      setShotErr(e.message || "Couldn't read that screenshot.");
+    }
+    setShotBusy(false);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+  // Ctrl+V a screenshot anywhere on this screen. Text pastes (a match ID) are
+  // left alone.
+  const pasteShot = useRef(null);
+  pasteShot.current = readDotaShot;
+  useEffect(() => {
+    const onPaste = (e) => {
+      const item = [...(e.clipboardData?.items || [])].find((it) => it.kind === "file" && /^image\//.test(it.type));
+      if (!item) return;
+      e.preventDefault();
+      pasteShot.current?.(item.getAsFile());
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
 
   function applyShot() {
     if (!shot) return;
@@ -11101,10 +11163,17 @@ function MatchReport({ ev, onDone, prefill }) {
                 color: "#ecf3ff", fontFamily: "'IBM Plex Mono',monospace", fontSize: 14 }} />
             <button disabled={shotBusy} onClick={importMatch}
               style={shellBtn("accent", { padding: "9px 15px", fontSize: 12, opacity: shotBusy ? 0.5 : 1 })}>
-              {shotBusy ? "Importing…" : "⇣ Import stats"}
+              {shotBusy ? "Reading…" : "⇣ Import stats"}
             </button>
+            <span style={{ fontSize: 11, letterSpacing: "0.16em", color: "rgba(200,215,255,0.4)", fontWeight: 700 }}>OR</span>
+            <button disabled={shotBusy} onClick={() => fileRef.current?.click()}
+              style={shellBtn("ghost", { padding: "9px 15px", fontSize: 12, opacity: shotBusy ? 0.5 : 1 })}>
+              ▣ Screenshot
+            </button>
+            <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }}
+              onChange={(e) => readDotaShot(e.target.files?.[0])} />
             <span style={{ fontSize: 11.5, color: "rgba(200,215,255,0.5)", flex: "1 1 220px" }}>
-              Paste the match ID (in Dota: the match's details, or the number in its Dotabuff link). Stats come from OpenDota and you check them before they fill in.
+              Paste the match ID (in Dota: the match's details, or the number in its Dotabuff link), or press <b style={{ color: "#9af5c2" }}>Ctrl+V</b> to paste a screenshot of the post-game scoreboard. You check everything before it fills in.
             </span>
           </div>
           {shotErr && <div style={{ fontSize: 11.5, color: "#ff8f9a", marginTop: 8 }}>⚠ {shotErr}</div>}

@@ -83,6 +83,57 @@ Read the digits carefully and do not guess. If a row's numbers are not clearly
 legible, still include the row but set the unreadable fields to 0 so a human can
 correct them. Include every player from both teams.`;
 
+// ── Dota 2 (Dota build) ──────────────────────────────────────────────────
+// The post-game scoreboard: in the client, or a Dotabuff / OpenDota / Stratz
+// match page. One row per player plus which side won, so the app can work out
+// the winning team the same way the match-ID import does.
+const DOTA_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    winner: { type: "STRING", enum: ["radiant", "dire", "unknown"] },
+    rows: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          hero: { type: "STRING" },
+          side: { type: "STRING", enum: ["radiant", "dire", "unknown"] },
+          kills: { type: "INTEGER" },
+          deaths: { type: "INTEGER" },
+          assists: { type: "INTEGER" },
+          gpm: { type: "INTEGER" },
+          xpm: { type: "INTEGER" },
+        },
+        propertyOrdering: ["name", "hero", "side", "kills", "deaths", "assists", "gpm", "xpm"],
+        required: ["name", "hero", "side", "kills", "deaths", "assists", "gpm", "xpm"],
+      },
+    },
+  },
+  propertyOrdering: ["winner", "rows"],
+  required: ["winner", "rows"],
+};
+
+const DOTA_PROMPT = `This is a Dota 2 end-of-match scoreboard: either the
+post-game screen in the Dota 2 client, or a match page from a stats site such as
+Dotabuff, OpenDota or Stratz.
+
+First, "winner": which side won. The client shows "RADIANT VICTORY" or "DIRE
+VICTORY"; stats sites mark the winning team (e.g. "Radiant Victory", a
+"Winner" label, or a trophy). Use "unknown" only if nothing shows it.
+
+Then one row per player, from both teams (normally 10 rows):
+- "name": the player's name exactly as shown.
+- "hero": the hero they played, if shown (otherwise an empty string).
+- "side": "radiant" or "dire" — which team's table or half the row sits in.
+- "kills", "deaths", "assists": from the K / D / A columns.
+- "gpm": gold per minute (column "GPM" or "Gold/min"). Not net worth, not total gold.
+- "xpm": experience per minute (column "XPM" or "XP/min"), or 0 if not shown.
+
+Read the digits carefully and do not guess. If a number is not clearly legible,
+still include the row but set that field to 0 so a human can correct it. Ignore
+items, last hits, denies, damage, healing and every other column.`;
+
 // ── Resilient Gemini call ────────────────────────────────────────────────
 // "This model is currently experiencing high demand" is Google's 503: the
 // model is overloaded, not broken. Retry it briefly, then fall back to the
@@ -159,7 +210,8 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "GEMINI_API_KEY is not set on the server." });
   }
 
-  const { image, mimeType } = req.body || {};
+  const { image, mimeType, game } = req.body || {};
+  const dota = game === "dota";
   if (typeof image !== "string" || !image) {
     return res.status(400).json({ error: "No image supplied." });
   }
@@ -173,12 +225,12 @@ export default async function handler(req, res) {
         contents: [{
           parts: [
             { inline_data: { mime_type: mt, data: image } },
-            { text: PROMPT },
+            { text: dota ? DOTA_PROMPT : PROMPT },
           ],
         }],
         generationConfig: {
           responseMimeType: "application/json",
-          responseSchema: SCHEMA,
+          responseSchema: dota ? DOTA_SCHEMA : SCHEMA,
           temperature: 0, // transcription, not creativity
         },
       });
@@ -198,6 +250,24 @@ export default async function handler(req, res) {
     }
 
     const rows = Array.isArray(parsed?.rows) ? parsed.rows : [];
+    if (dota) {
+      const side = (v) => (v === "radiant" || v === "dire" ? v : null);
+      const clean = rows
+        .filter((x) => x && typeof x.name === "string" && x.name.trim())
+        .slice(0, 12)
+        .map((x) => ({
+          name: String(x.name).trim().slice(0, 40),
+          hero: String(x.hero || "").trim().slice(0, 40),
+          side: side(x.side),
+          kills: clampInt(x.kills, 0, 200),
+          deaths: clampInt(x.deaths, 0, 200),
+          assists: clampInt(x.assists, 0, 200),
+          perf: clampInt(x.gpm, 0, 3000),
+          xpm: clampInt(x.xpm, 0, 5000),
+        }));
+      if (!clean.length) return res.status(422).json({ error: "No player rows found in that image." });
+      return res.status(200).json({ rows: clean, winner: side(parsed?.winner), kind: "gpm" });
+    }
     const kind = parsed?.scoreKind === "acs" ? "acs" : "ps";
     // Normalise and clamp: a hallucinated 99999 should not reach the UI.
     // Performance score tops out at 500; ACS can run past it in a stomp.
