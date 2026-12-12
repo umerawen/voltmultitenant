@@ -10541,6 +10541,7 @@ function MatchReport({ ev, onDone, prefill }) {
   const fileRef = useRef(null);
 
   const panel = { position: "relative", background: "linear-gradient(160deg,rgba(20,26,42,0.85),rgba(10,13,22,0.85))", border: "1px solid rgba(61,123,255,0.28)", clipPath: SHELL_NOTCH(16), padding: "22px 24px", textAlign: "left" };
+  const statS = { padding: "8px 6px", background: "rgba(10,16,30,0.65)", border: "1px solid rgba(61,123,255,0.22)", color: "#ecf3ff", fontFamily: "'IBM Plex Mono',monospace", fontSize: 13, boxSizing: "border-box", width: 54, textAlign: "center" };
   const fieldS = { padding: "8px 9px", background: "rgba(10,16,30,0.65)", border: "1px solid rgba(61,123,255,0.22)", color: "#ecf3ff", fontFamily: "'IBM Plex Mono',monospace", fontSize: 13, boxSizing: "border-box", width: 64 };
   const secLabel = (t) => <div style={{ fontSize: 11, letterSpacing: "0.28em", textTransform: "uppercase", color: "#5b8dff", fontWeight: 700, marginBottom: 12 }}>// {t}</div>;
 
@@ -10639,7 +10640,7 @@ function MatchReport({ ev, onDone, prefill }) {
     const ls = {};
     rows.forEach(r => {
       const sp = r.stat_payload || {};
-      ls[r.user_id] = { k: String(sp.k ?? ""), a: String(sp.a ?? ""), ps: String(sp.ps ?? sp.acs ?? ""),
+      ls[r.user_id] = { k: String(sp.k ?? ""), a: String(sp.a ?? ""), d: String(sp.d ?? ""), ps: String(sp.ps ?? sp.acs ?? ""),
         unit: sp.ps == null && sp.acs != null ? "acs" : "ps" };
     });
     setLines(ls);
@@ -10758,13 +10759,13 @@ function MatchReport({ ev, onDone, prefill }) {
         const hero = heroes[pl.hero_id] || `Hero ${pl.hero_id}`;
         const radiant = pl.isRadiant != null ? !!pl.isRadiant : pl.player_slot < 128;
         return { srcName: `${pl.personaname || "Anonymous"} · ${hero} · ${radiant ? "Radiant" : "Dire"}`,
-          playerId: pid, perf: pl.gold_per_min ?? 0, kills: pl.kills ?? 0, deaths: pl.deaths ?? 0, assists: pl.assists ?? 0, radiant,
+          playerId: pid, perf: pl.gold_per_min ?? 0, kills: pl.kills ?? 0, deaths: pl.deaths ?? 0, assists: pl.assists ?? 0, first: radiant,
           // Kept on the saved row for match pages and Discord; not scored.
           extra: { hero, xpm: pl.xp_per_min ?? null, lh: pl.last_hits ?? null, nw: pl.net_worth ?? pl.total_gold ?? null,
             hd: pl.hero_damage ?? null, matchId: String(m.match_id || id), dur: m.duration ?? null } };
       });
       // Which board team played Radiant: whichever way most matched players say.
-      decideWinner(rows, m.radiant_win == null ? null : !!m.radiant_win);
+      decideWinner(rows, m.radiant_win == null ? null : !!m.radiant_win, (rw) => `as ${rw ? "Radiant" : "Dire"}`);
       setShotUnit("ps");
       setShot(rows);
     } catch (e) {
@@ -10773,26 +10774,27 @@ function MatchReport({ ev, onDone, prefill }) {
     setShotBusy(false);
   }
 
-  // Which board team played Radiant, from the players matched on each side;
-  // then the winner, if the source says which side won.
-  function decideWinner(rows, radiantWin, how) {
+  // Which board team was the source's first side (Radiant in OpenDota, the
+  // top table in a screenshot), from the players matched on each side; then
+  // the winner, if the source says which side won.
+  function decideWinner(rows, firstWon, sideName) {
     const sideOf = new Map();
     (teamOf(tA)?.players || []).concat(extras.A).forEach((p) => sideOf.set(p.id, "A"));
     (teamOf(tB)?.players || []).concat(extras.B).forEach((p) => sideOf.set(p.id, "B"));
-    let aRad = 0, aDire = 0;
+    let aFirst = 0, aSecond = 0;
     rows.forEach((x) => {
       const s = x.playerId && sideOf.get(x.playerId);
-      if (x.radiant == null) return;
-      if (s === "A") x.radiant ? aRad++ : aDire++;
-      if (s === "B") x.radiant ? aDire++ : aRad++;
+      if (x.first == null) return;
+      if (s === "A") x.first ? aFirst++ : aSecond++;
+      if (s === "B") x.first ? aSecond++ : aFirst++;
     });
     const A = teamOf(tA), B = teamOf(tB);
-    if (aRad !== aDire && radiantWin != null) {
-      const aWon = (aRad > aDire) === !!radiantWin;
+    if (aFirst !== aSecond && firstWon != null) {
+      const aWon = (aFirst > aSecond) === !!firstWon;
       setWinner(aWon ? "A" : "B"); setScoreA(aWon ? "1" : "0"); setScoreB(aWon ? "0" : "1");
-      setImportNote(`${aWon ? A?.name : B?.name} won as ${radiantWin ? "Radiant" : "Dire"}${how ? ` (${how})` : ""}.`);
+      setImportNote(`${aWon ? A?.name : B?.name} won${sideName ? ` ${sideName(firstWon)}` : ""}. Check it's right before saving.`);
     } else {
-      setImportNote("Couldn't tell which side each team played. Mark the winner below.");
+      setImportNote("Couldn't tell which team won. Mark the winner below.");
     }
   }
 
@@ -10822,12 +10824,14 @@ function MatchReport({ ev, onDone, prefill }) {
       const rows = (body.rows || []).map((row) => {
         const m = matchScoreboardName(row.name, pool.filter((p) => !used.has(p.id)));
         if (m) used.add(m.id);
-        const radiant = row.side === "radiant" ? true : row.side === "dire" ? false : null;
-        return { srcName: [row.name, row.hero, radiant == null ? null : radiant ? "Radiant" : "Dire"].filter(Boolean).join(" · "),
-          playerId: m ? m.id : null, perf: row.perf ?? 0, kills: row.kills ?? 0, deaths: row.deaths ?? 0, assists: row.assists ?? 0, radiant,
+        const first = row.team === 1 ? true : row.team === 2 ? false : null;
+        const teamName = first == null ? null : (body.teams || [])[first ? 0 : 1] || (first ? "Team 1" : "Team 2");
+        return { srcName: [row.name, row.hero, teamName].filter(Boolean).join(" · "),
+          // GPM is often cut off in a screenshot: leave it blank, not 0.
+          playerId: m ? m.id : null, perf: row.perf || "", kills: row.kills ?? 0, deaths: row.deaths ?? 0, assists: row.assists ?? 0, first,
           extra: { ...(row.hero ? { hero: row.hero } : {}), ...(row.xpm ? { xpm: row.xpm } : {}) } };
       });
-      decideWinner(rows, body.winner === "radiant" ? true : body.winner === "dire" ? false : null, "from the screenshot");
+      decideWinner(rows, body.winner === 1 ? true : body.winner === 2 ? false : null, () => "(read from the screenshot)");
       setShotUnit("ps");
       setShot(rows);
     } catch (e) {
@@ -10857,7 +10861,7 @@ function MatchReport({ ev, onDone, prefill }) {
       const next = { ...ls };
       for (const row of shot) {
         if (!row.playerId) continue;
-        next[row.playerId] = { k: String(row.kills), a: String(row.assists), ps: String(row.perf), d: String(row.deaths ?? ""), unit: "ps", x: row.extra || null };
+        next[row.playerId] = { k: String(row.kills), a: String(row.assists), ps: row.perf === "" || row.perf == null ? "" : String(row.perf), d: String(row.deaths ?? ""), unit: "ps", x: row.extra || null };
       }
       return next;
     });
@@ -10997,6 +11001,15 @@ function MatchReport({ ev, onDone, prefill }) {
           </p>
         )}
         <div style={{ display: "grid", gap: 6 }}>
+          {linePlayers.length > 0 && (
+            <div aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px" }}>
+              <span style={{ flex: 1, minWidth: 90 }} />
+              {["K", "D", "A", "GPM"].map((h) => (
+                <span key={h} style={{ width: 54, textAlign: "center", fontSize: 10, letterSpacing: "0.16em", fontWeight: 700, color: "rgba(200,215,255,0.45)" }}>{h}</span>
+              ))}
+              <span style={{ width: 58 }} />
+            </div>
+          )}
           {linePlayers.map(p => { const ok = canBeScored(p); return (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px",
               background: ok ? "rgba(255,255,255,0.03)" : "rgba(245,196,83,0.08)",
@@ -11005,13 +11018,13 @@ function MatchReport({ ev, onDone, prefill }) {
                 {p.isCaptain && <span style={{ fontSize: 9.5, letterSpacing: "0.1em", color: "#f5c453", marginLeft: 6 }}>CAPT</span>}
                 {!ok && <span title="No account — stats can't be saved for this player" style={{ display: "block", fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(245,196,83,0.85)", fontWeight: 700 }}>no account · won't save</span>}
               </span>
-              {/* Score first, then K then A — the column order Valorant's scoreboard
-                  uses, so you read across the game screen and type across the row. */}
-              <input placeholder="GPM" title="GPM"
-                value={line(p.id).ps} onChange={e => setLine(p.id, "ps", e.target.value)} style={fieldS}
+              {/* K, D, A, GPM — the order Dota's scoreboard reads in. Only K and A score. */}
+              <input placeholder="K" value={line(p.id).k} onChange={e => setLine(p.id, "k", e.target.value)} style={statS} aria-label={`${p.name} kills`} />
+              <input placeholder="D" value={line(p.id).d ?? ""} onChange={e => setLine(p.id, "d", e.target.value)} style={statS} aria-label={`${p.name} deaths`} />
+              <input placeholder="A" value={line(p.id).a} onChange={e => setLine(p.id, "a", e.target.value)} style={statS} aria-label={`${p.name} assists`} />
+              <input placeholder="GPM" title="GPM (recorded, not scored)"
+                value={line(p.id).ps} onChange={e => setLine(p.id, "ps", e.target.value)} style={{ ...statS, color: "rgba(236,243,255,0.7)" }}
                 aria-label={`${p.name} GPM`} />
-              <input placeholder="K" value={line(p.id).k} onChange={e => setLine(p.id, "k", e.target.value)} style={fieldS} aria-label={`${p.name} kills`} />
-              <input placeholder="A" value={line(p.id).a} onChange={e => setLine(p.id, "a", e.target.value)} style={fieldS} aria-label={`${p.name} assists`} />
               <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, color: won ? "#3ddc84" : "#7da6ff", width: 58, textAlign: "right" }}>{ptsFor(p.id, won)} pts</span>
               {extras[side].some(x => x.id === p.id) &&
                 <button onClick={() => setExtras(ex => ({ ...ex, [side]: ex[side].filter(x => x.id !== p.id) }))} aria-label={`Remove sub ${p.name}`} style={{ background: "none", border: "none", color: "#ff8a94", cursor: "pointer", fontSize: 13, padding: "0 2px" }}>✕</button>}
@@ -11206,11 +11219,11 @@ function MatchReport({ ev, onDone, prefill }) {
                         ))}
                       </select>
                       <span style={{ flex: 1 }} />
-                      {["perf", "kills", "deaths", "assists"].map((f) => (
+                      {["kills", "deaths", "assists", "perf"].map((f) => (
                         <label key={f} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                           <span style={{ fontSize: 9.5, letterSpacing: "0.1em", textTransform: "uppercase", color: "rgba(200,215,255,0.4)" }}>{f === "perf" ? "GPM" : f === "kills" ? "K" : f === "deaths" ? "D" : "A"}</span>
                           <input value={row[f]} inputMode="numeric"
-                            onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ""); setShot((rs) => rs.map((r, k) => k === i ? { ...r, [f]: v === "" ? 0 : Number(v) } : r)); }}
+                            onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ""); setShot((rs) => rs.map((r, k) => k === i ? { ...r, [f]: v === "" ? (f === "perf" ? "" : 0) : Number(v) } : r)); }}
                             style={{ width: 52, padding: "4px 6px", background: "rgba(10,16,30,0.85)", border: "1px solid rgba(120,150,220,0.25)", color: "#ecf3ff", fontFamily: "'IBM Plex Mono',monospace", fontSize: 12, textAlign: "center" }} />
                         </label>
                       ))}

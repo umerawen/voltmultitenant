@@ -90,7 +90,9 @@ correct them. Include every player from both teams.`;
 const DOTA_SCHEMA = {
   type: "OBJECT",
   properties: {
-    winner: { type: "STRING", enum: ["radiant", "dire", "unknown"] },
+    team1: { type: "STRING" },
+    team2: { type: "STRING" },
+    winner: { type: "STRING", enum: ["team1", "team2", "unknown"] },
     rows: {
       type: "ARRAY",
       items: {
@@ -98,36 +100,44 @@ const DOTA_SCHEMA = {
         properties: {
           name: { type: "STRING" },
           hero: { type: "STRING" },
-          side: { type: "STRING", enum: ["radiant", "dire", "unknown"] },
+          team: { type: "STRING", enum: ["team1", "team2"] },
           kills: { type: "INTEGER" },
           deaths: { type: "INTEGER" },
           assists: { type: "INTEGER" },
           gpm: { type: "INTEGER" },
           xpm: { type: "INTEGER" },
         },
-        propertyOrdering: ["name", "hero", "side", "kills", "deaths", "assists", "gpm", "xpm"],
-        required: ["name", "hero", "side", "kills", "deaths", "assists", "gpm", "xpm"],
+        propertyOrdering: ["name", "hero", "team", "kills", "deaths", "assists", "gpm", "xpm"],
+        required: ["name", "hero", "team", "kills", "deaths", "assists", "gpm", "xpm"],
       },
     },
   },
-  propertyOrdering: ["winner", "rows"],
-  required: ["winner", "rows"],
+  propertyOrdering: ["team1", "team2", "winner", "rows"],
+  required: ["team1", "team2", "winner", "rows"],
 };
 
 const DOTA_PROMPT = `This is a Dota 2 end-of-match scoreboard: either the
 post-game screen in the Dota 2 client, or a match page from a stats site such as
 Dotabuff, OpenDota or Stratz.
 
-First, "winner": which side won. The client shows "RADIANT VICTORY" or "DIRE
-VICTORY"; stats sites mark the winning team (e.g. "Radiant Victory", a
-"Winner" label, or a trophy). Use "unknown" only if nothing shows it.
+The players are split into two teams, shown as two tables or two halves.
+"team1" is the team shown FIRST (the top table, or the left one); "team2" is
+the other. Give each team's heading as shown: a team name (custom lobbies show
+names such as "Boreddd-" or "team mode duo"), or "Radiant" / "Dire".
+
+"winner": which of the two won, "team1" or "team2". Look for a WINNER or
+VICTORY label or badge next to a team's heading, a trophy, or a banner such as
+"RADIANT VICTORY" / "DIRE VICTORY" (then the winner is whichever team is
+Radiant or Dire). Do not judge by score or kills. Use "unknown" only if nothing
+on screen shows the winner.
 
 Then one row per player, from both teams (normally 10 rows):
-- "name": the player's name exactly as shown.
+- "name": the player's name exactly as shown, without any [TAG] in brackets.
 - "hero": the hero they played, if shown (otherwise an empty string).
-- "side": "radiant" or "dire" — which team's table or half the row sits in.
-- "kills", "deaths", "assists": from the K / D / A columns.
-- "gpm": gold per minute (column "GPM" or "Gold/min"). Not net worth, not total gold.
+- "team": "team1" or "team2", whichever table the row is in.
+- "kills", "deaths", "assists": from the K / D / A columns, in that order.
+- "gpm": gold per minute (column "GPM" or "Gold/min"), or 0 if that column is
+  not visible. Never use net worth ("NET") or total gold.
 - "xpm": experience per minute (column "XPM" or "XP/min"), or 0 if not shown.
 
 Read the digits carefully and do not guess. If a number is not clearly legible,
@@ -251,14 +261,14 @@ export default async function handler(req, res) {
 
     const rows = Array.isArray(parsed?.rows) ? parsed.rows : [];
     if (dota) {
-      const side = (v) => (v === "radiant" || v === "dire" ? v : null);
+      const grp = (v) => (v === "team1" ? 1 : v === "team2" ? 2 : null);
       const clean = rows
         .filter((x) => x && typeof x.name === "string" && x.name.trim())
         .slice(0, 12)
         .map((x) => ({
           name: String(x.name).trim().slice(0, 40),
           hero: String(x.hero || "").trim().slice(0, 40),
-          side: side(x.side),
+          team: grp(x.team),
           kills: clampInt(x.kills, 0, 200),
           deaths: clampInt(x.deaths, 0, 200),
           assists: clampInt(x.assists, 0, 200),
@@ -266,7 +276,9 @@ export default async function handler(req, res) {
           xpm: clampInt(x.xpm, 0, 5000),
         }));
       if (!clean.length) return res.status(422).json({ error: "No player rows found in that image." });
-      return res.status(200).json({ rows: clean, winner: side(parsed?.winner), kind: "gpm" });
+      const nm = (v) => String(v || "").trim().slice(0, 40);
+      return res.status(200).json({ rows: clean, winner: grp(parsed?.winner),
+        teams: [nm(parsed?.team1), nm(parsed?.team2)], kind: "gpm" });
     }
     const kind = parsed?.scoreKind === "acs" ? "acs" : "ps";
     // Normalise and clamp: a hallucinated 99999 should not reach the UI.
