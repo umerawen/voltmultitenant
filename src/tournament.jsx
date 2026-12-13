@@ -607,37 +607,38 @@ function playoffPreview(t) {
   return { ko, semis, final };
 }
 
-// ── Double elimination after two groups (playoff "de") ──────────────────────
-// The top three of each group go through. Group winners wait in the upper
-// semis; second and third play the upper quarters against the other group.
-// A first loss drops a team to the lower bracket, a second knocks it out; the
-// upper and lower champions meet in the grand final. Stored in t.ko (one array
-// per round, each match labelled) plus t.final, so every reader of the board —
-// score entry, predictions, the Discord bot, the database — sees ordinary
-// knockout matches. The whole bracket exists from the start with empty slots,
-// so the host can time every match before the teams are known.
+// ── Double elimination after two groups (playoff "de"), TI style ──────────
+// The top three of each group go through, and where you finished decides how
+// many lives you start with. 1st and 2nd go to the upper bracket (A1 v B2,
+// B1 v A2) and can lose once; the two 3rd-placed teams start in the lower
+// bracket, where one loss is out. Lower round 2 is the two upper-semi losers
+// against each other while the lower round 1 winner rests, so every team in
+// the lower bracket needs exactly two wins to reach the lower final. The upper
+// final's loser meets the lower semi winner there; the upper and lower
+// champions meet in the grand final. Stored in t.ko (one array per time slot,
+// each match labelled) plus t.final, so every reader of the board — score
+// entry, predictions, the Discord bot, the database — sees ordinary knockout
+// matches. The whole bracket exists from the start with empty slots, so the
+// host can time every match before the teams are known.
 const DE_ROUNDS = [
-  [["uq1", "Upper quarterfinal 1", "upper"], ["uq2", "Upper quarterfinal 2", "upper"]],
-  [["us1", "Upper semifinal 1", "upper"], ["us2", "Upper semifinal 2", "upper"]],
-  [["uf", "Upper final", "upper"], ["lr1", "Lower round 1 · match 1", "lower"], ["lr2", "Lower round 1 · match 2", "lower"]],
+  [["us1", "Upper semifinal 1", "upper"], ["us2", "Upper semifinal 2", "upper"], ["lr1", "Lower round 1", "lower"]],
+  [["uf", "Upper final", "upper"], ["lr2", "Lower round 2", "lower"]],
   [["lsf", "Lower semifinal", "lower"]],
   [["lf", "Lower final", "lower"]],
 ];
-const DE_SHORT = { uq1: "Upper QF 1", uq2: "Upper QF 2", us1: "Upper SF 1", us2: "Upper SF 2", uf: "Upper final",
-  lr1: "Lower R1 · 1", lr2: "Lower R1 · 2", lsf: "Lower semi", lf: "Lower final" };
+const DE_SHORT = { us1: "Upper SF 1", us2: "Upper SF 2", uf: "Upper final",
+  lr1: "Lower R1", lr2: "Lower R2", lsf: "Lower semi", lf: "Lower final" };
 // Where each side of each match comes from: ["seed", group, place] | ["w", id] | ["l", id].
-// Lower round 1 crosses over (semi 1's loser meets quarter 2's), so nobody
-// replays the team that just knocked them down.
 const DE_FEED = {
-  uq1: [["seed", 1, 1], ["seed", 0, 2]], uq2: [["seed", 0, 1], ["seed", 1, 2]],
-  us1: [["seed", 0, 0], ["w", "uq1"]], us2: [["seed", 1, 0], ["w", "uq2"]],
+  us1: [["seed", 0, 0], ["seed", 1, 1]], us2: [["seed", 1, 0], ["seed", 0, 1]],
+  lr1: [["seed", 0, 2], ["seed", 1, 2]],
   uf: [["w", "us1"], ["w", "us2"]],
-  lr1: [["l", "us1"], ["l", "uq2"]], lr2: [["l", "us2"], ["l", "uq1"]],
+  lr2: [["l", "us1"], ["l", "us2"]],
   lsf: [["w", "lr1"], ["w", "lr2"]],
   lf: [["l", "uf"], ["w", "lsf"]],
   final: [["w", "uf"], ["w", "lf"]],
 };
-const DE_ORDER = ["uq1", "uq2", "us1", "us2", "uf", "lr1", "lr2", "lsf", "lf", "final"];
+const DE_ORDER = ["us1", "us2", "lr1", "uf", "lr2", "lsf", "lf", "final"];
 const PLACE = ["1st", "2nd", "3rd"];
 // What to show in an empty slot, e.g. "Group B · 2nd" or "Loser of Upper SF 1".
 function deSlotLabel(t, id, side) {
@@ -2054,7 +2055,7 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
               <span className="text-xs uppercase tracking-widest" style={{ color: "rgba(200,215,255,0.4)", fontFamily: "'Rajdhani',sans-serif" }}>Playoff</span>
               {opt(semis, "Semis + final", "semis", "Top two from each group. Winner of A plays runner-up of B, and vice versa.")}
               {opt(!semis && !de, "Final only", "final", "Group winners go straight to the final. Runners-up are eliminated.")}
-              {opt(de, "Top 3 + double elim", "de", "Top three from each group. Group winners start in the upper semis; lose once and you drop to the lower bracket, lose twice and you're out.")}
+              {opt(de, "Top 3 + double elim", "de", "Top three from each group. 1st and 2nd start in the upper bracket with two lives; 3rd starts in the lower bracket, where one loss is out.")}
             </span>
           );
         })()}
@@ -2145,20 +2146,20 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
               <>
                 <TPanel hue="#7da6ff" title="Upper bracket" className="mb-6">
                   <p className="text-xs mb-4" style={{ color: "rgba(200,215,255,0.45)", marginTop: -6 }}>
-                    Top three from each group. Group winners start in the semis; 2nd and 3rd play the quarters against the other group. Lose once and you drop to the lower bracket.
+                    1st and 2nd from each group. Group winners play the other group's runner-up. Lose once and you drop to the lower bracket.
                   </p>
-                  <div className="grid gap-4 lg:grid-cols-3">
-                    {col("Quarterfinals", ["uq1", "uq2"])}
+                  <div className="grid gap-4 lg:grid-cols-2">
                     {col("Semifinals", ["us1", "us2"])}
                     {col("Upper final", ["uf"])}
                   </div>
                 </TPanel>
                 <TPanel hue="#3ddc84" title="Lower bracket" className="mb-6">
                   <p className="text-xs mb-4" style={{ color: "rgba(200,215,255,0.45)", marginTop: -6 }}>
-                    One more loss and you're out. The upper final's loser joins in the lower final.
+                    One loss and you're out. The two 3rd-placed teams start here; the upper semi losers drop in for round 2 and the upper final's loser joins in the lower final.
                   </p>
-                  <div className="grid gap-4 lg:grid-cols-3">
-                    {col("Round 1", ["lr1", "lr2"])}
+                  <div className="grid gap-4 lg:grid-cols-4">
+                    {col("Round 1", ["lr1"])}
+                    {col("Round 2", ["lr2"])}
                     {col("Semifinal", ["lsf"])}
                     {col("Lower final", ["lf"])}
                   </div>
