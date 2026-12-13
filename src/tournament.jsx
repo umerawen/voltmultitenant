@@ -654,7 +654,9 @@ function dePos(t, id) {
   return null;
 }
 function syncDoubleElim(t, groups) {
-  const allDone = groups.length === 2 && groups.every((g) => g.done && g.rows.length >= 3);
+  // Each group's top three go in as soon as that group has finished, so the
+  // bracket fills in half at a time instead of waiting for the slower group.
+  const groupDone = (gi) => groups.length === 2 && !!groups[gi]?.done && groups[gi].rows.length >= 3;
   const have = {};
   (t.ko || []).forEach((r) => (r || []).forEach((m) => { if (m?.id) have[m.id] = m; }));
   t.ko = DE_ROUNDS.map((r) => r.map(([id, label, side]) => {
@@ -667,7 +669,7 @@ function syncDoubleElim(t, groups) {
   const get = (id) => (id === "final" ? t.final : have[id] || t.ko.flat().find((m) => m.id === id));
   const W = (id) => { const m = get(id); return m?.done ? m.winner || null : null; };
   const L = (id) => { const m = get(id); return m?.done && m.winner ? (m.winner === m.teamA ? m.teamB : m.teamA) : null; };
-  const from = (f) => (f[0] === "seed" ? (allDone ? groups[f[1]].rows[f[2]]?.teamId || null : null) : f[0] === "w" ? W(f[1]) : L(f[1]));
+  const from = (f) => (f[0] === "seed" ? (groupDone(f[1]) ? groups[f[1]].rows[f[2]]?.teamId || null : null) : f[0] === "w" ? W(f[1]) : L(f[1]));
   for (const id of DE_ORDER) {
     const m = get(id), [fa, fb] = DE_FEED[id];
     const a = from(fa), b = from(fb);
@@ -6164,8 +6166,11 @@ function DraftApp({ auth, browse, chrome, initialView }) {
     const t = s.tournament;
     if (!t || t.format !== "group") return s;
     if (t.final?.done || (t.semis || []).some((m) => m.done) || (t.ko || []).some((r) => r.some((m) => m.done && !m.bye))) return s;
-    t.playoff = mode === "semis" ? "semis" : mode === "de" && (t.groups || []).length === 2 ? "de" : "final";
-    t.semis = null; t.final = null; t.ko = null; t.koSeed = null;
+    const next = mode === "semis" ? "semis" : mode === "de" && (t.groups || []).length === 2 ? "de" : "final";
+    // Pressing the mode that's already on just re-seeds the bracket; times
+    // already set on playoff matches are kept.
+    if (next !== t.playoff) { t.semis = null; t.final = null; t.ko = null; t.koSeed = null; }
+    t.playoff = next;
     syncFinal(s, t);
     s.log.unshift(`Playoff set to ${t.playoff === "semis" ? "semis + final" : t.playoff === "de" ? "top 3 + double elimination" : "straight final"}`);
     s.log = s.log.slice(0, 8);
