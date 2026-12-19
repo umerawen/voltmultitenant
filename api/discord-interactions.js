@@ -765,10 +765,10 @@ function verify(req, raw) {
 }
 
 // The profile stat line: Valorant's tracker numbers, or Dota's (the same
-// columns hold GPM and XPM in a Dota league).
+// hs column holds XPM in a Dota league).
 function statLine(p, dota) {
   return dota
-    ? `KDA ${num(p.kda)} · GPM ${num(p.acs, 0)} · XPM ${num(p.hs, 0)}`
+    ? `KDA ${num(p.kda)} · XPM ${num(p.hs, 0)}`
     : `KDA ${num(p.kda)} · tracker ACS ${num(p.acs, 0)} · HS ${num(p.hs, 0)}%`;
 }
 

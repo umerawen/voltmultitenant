@@ -381,8 +381,7 @@ async function postResult(ctx, payload) {
   if (!payload?.teamA) throw new Error("Nothing to post.");
 
   const rows = (payload.players || []).slice(0, 12)
-    // perf from the current app; acs from a build from before the switch.
-    .map((p) => `\`${String(p.perf ?? p.acs ?? "—").padStart(4)}\` **${p.name}**${p.hero ? ` (${p.hero})` : ""} ${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`)
+    .map((p) => `**${p.name}**${p.hero ? ` (${p.hero})` : ""} ${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`)
     .join("\n");
   // Who called it. Best effort: a result without its prediction line is still
   // a result, so any failure here is logged and the post goes out without it.
@@ -392,7 +391,7 @@ async function postResult(ctx, payload) {
     title: `${payload.teamA} ${payload.scoreA ?? ""} — ${payload.scoreB ?? ""} ${payload.teamB}`,
     color: 0x3d7bff,
     description: (payload.map ? `**${payload.map}**\n` : "") + (rows
-      ? `-# GPM · K/D/A\n${rows}` : "_No player stats recorded._")
+      ? `-# K/D/A\n${rows}` : "_No player stats recorded._")
       + (calls ? `\n\n${calls}` : ""),
     footer: { text: payload.tag || ctx.ev.weekend_label || "" },
   };

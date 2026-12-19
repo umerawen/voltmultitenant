@@ -12,7 +12,7 @@ import {
   PlayerProfile, RANKS, RANK_LIST, READ_FONT, ROLE_GLYPH, RankCrest, SEC_LABEL, SEC_RULE,
   SHELL_NOTCH, SWEEP_CSS, ScoutProfileCard, SectionHead, ShellStyles, StatRadar, SubDesk, TABBAR,
   TOPBAR, TOPBAR_LINE, TOURNEY_NAV, TeamMono, VoltDateTime, VoltOverlay, __openDialog, __sb,
-  activeStrikeCount, downscaleImage, fmt, glyphNode, gpmOf, hasDivisions, loadDemo, loadProfileGate, perfOf,
+  activeStrikeCount, downscaleImage, fmt, glyphNode, hasDivisions, loadDemo, loadProfileGate, perfOf,
   profileIsComplete, rankLabel, rankOf, shellBtn, useNarrow, visInterval, voltConfirm, voltNotify,
   voltNow, voltToast, weekendName,
 } from "./App.jsx";
@@ -795,7 +795,7 @@ function syncFinal(s, t) {
   } else if (t.final && !t.final.done) t.final = null;
 }
 
-// aggregate a player's per-match tournament stats: K/D/A totaled, GPM averaged
+// aggregate a player's per-match tournament stats: K/D/A totaled
 const emptySlots = (t) => 4 - ((t?.roster || []).length);
 
 // Starting-bid value for an available player (rank-priced). Lower = cheaper.
@@ -2359,18 +2359,17 @@ function Stat({ label, value, hue }) {
 }
 
 // The scout file's numbers come from OpenDota (same fetch and cache as the
-// radar). `mark` renders just the big background GPM figure.
+// radar). `mark` renders just the big background KDA figure.
 function DotaCardStats({ player, mark = false }) {
   const st = useDotaStats(player.steam, player.tracker);
   const ok = !!(st && st.ax);
-  if (mark) return ok ? <>{Math.round(st.gpm)}</> : null;
+  if (mark) return ok ? <>{st.kda.toFixed(1)}</> : null;
   if (!ok) return (
     <div className="px-5 pt-5 text-center text-xs" style={{ color: "rgba(200,215,255,0.35)" }}>
       {st?.none ? "No Steam ID or Dotabuff link yet" : st === null ? "Loading Dota stats…" : "No public Dota matches"}</div>);
   return (
-    <div className="grid gap-2 px-5 pt-5" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+    <div className="grid gap-2 px-5 pt-5" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
       <Stat label="KDA" value={st.kda.toFixed(2)} hue="#00e5ff" />
-      <Stat label="GPM" value={Math.round(st.gpm)} hue="#ff4655" />
       <Stat label="XPM" value={Math.round(st.xpm)} hue="#9d6bff" />
     </div>
   );
@@ -2380,7 +2379,7 @@ function DotaCardStats({ player, mark = false }) {
 function RegDotaStats({ r, stat }) {
   const st = useDotaLite(r.steam, r.tracker);
   if (!st?.ax) return null;
-  return <>{stat("GPM", Math.round(st.gpm))}{stat("XPM", Math.round(st.xpm))}{stat("KDA", st.kda.toFixed(2))}</>;
+  return <>{stat("XPM", Math.round(st.xpm))}{stat("KDA", st.kda.toFixed(2))}</>;
 }
 
 // The small pool card's stat row, from OpenDota (queued, cached).
@@ -2391,7 +2390,6 @@ function PoolCardStats({ p }) {
   if (st === null) return <p style={dim}>Loading stats…</p>;
   if (!st.ax) return <p style={dim}>{st.empty ? "Match data is private" : "Stats unavailable"}</p>;
   const items = [
-    { v: Math.round(st.gpm), k: "GPM", c: "#ff4655" },
     { v: st.kda.toFixed(2), k: "KDA", c: "#00e5ff" },
     { v: Math.round(st.xpm), k: "XPM", c: "#af9aec" },
   ];
@@ -2467,14 +2465,14 @@ function PaidCount({ players }) {
   return <span style={{ color: n === rows.length ? "#3ddc84" : "#ff8f9a" }}>{n} / {rows.length} paid</span>;
 }
 
-// The phone list's single number on the right: GPM from OpenDota.
-function PoolCardGpm({ p }) {
+// The phone list's single number on the right: KDA from OpenDota.
+function PoolCardKda({ p }) {
   const st = useDotaLite(p.steam, p.tracker);
   if (!st?.ax) return null;
   return (
     <div className="shrink-0 text-right" style={{ fontFamily: "'IBM Plex Mono',monospace" }}>
-      <div style={{ fontSize: 18, fontWeight: 700, color: "#ff4655", lineHeight: 1 }}>{Math.round(st.gpm)}</div>
-      <div style={{ fontSize: 9, letterSpacing: "0.16em", color: "rgba(200,215,255,0.4)", marginTop: 4 }}>GPM</div>
+      <div style={{ fontSize: 18, fontWeight: 700, color: "#00e5ff", lineHeight: 1 }}>{st.kda.toFixed(2)}</div>
+      <div style={{ fontSize: 9, letterSpacing: "0.16em", color: "rgba(200,215,255,0.4)", marginTop: 4 }}>KDA</div>
     </div>
   );
 }
@@ -2550,14 +2548,13 @@ function PlayerCardCompact({ player }) {
   const r = RANKS[player.rank] || RANKS.Herald;
   const st = [
     player.kda != null && ["KDA", Number(player.kda).toFixed(2), "#00e5ff"],
-    player.acs != null && ["GPM", player.acs, "#ff4655"],
     player.hs != null && ["XPM", player.hs, "#9d6bff"],
   ].filter(Boolean);
   return (
     <div className="relative w-full overflow-hidden text-left" style={{ padding: "14px 16px 14px",
       clipPath: "polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px))",
       background: `linear-gradient(115deg, ${r.c}38, rgba(157,107,255,0.16) 55%, rgba(10,13,22,0.94))`, border: `1px solid ${r.c}66` }}>
-      <span className="absolute pointer-events-none select-none font-bold leading-none" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 96, right: -6, top: -14, color: "rgba(255,255,255,0.06)" }}>{player.acs}</span>
+      <span className="absolute pointer-events-none select-none font-bold leading-none" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 96, right: -6, top: -14, color: "rgba(255,255,255,0.06)" }}>{player.kda != null ? Number(player.kda).toFixed(1) : ""}</span>
       <div className="relative flex items-center gap-3">
         <div style={{ width: 66, height: 66, position: "relative", flex: "0 0 auto" }}>
           <div style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%) scale(0.62)" }}><RankCrest rank={player.rank} div={player.rankDiv} /></div>
@@ -2945,7 +2942,6 @@ function AddPlayerForm({ onAdd, editing, onSave, onCancel }) {
       <Field label="Primary role"><select className={inputCls} style={inputStyle} value={f.role} onChange={set("role")}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
       <Field label="Main heroes"><input className={inputCls} style={inputStyle} value={f.agent} onChange={set("agent")} placeholder="Invoker" /></Field>
       <Field label="KDA"><input className={inputCls} style={inputStyle} value={f.kda} onChange={set("kda")} placeholder="1.24" /></Field>
-      <Field label="GPM"><input className={inputCls} style={inputStyle} value={f.acs} onChange={set("acs")} placeholder="245" /></Field>
       <Field label="XPM"><input className={inputCls} style={inputStyle} value={f.hs} onChange={set("hs")} placeholder="550" /></Field>
       <Field label="Win %"><input className={inputCls} style={inputStyle} value={f.win} onChange={set("win")} placeholder="52" /></Field>
       <Field label="Add badge / title">
@@ -3663,7 +3659,6 @@ function WarRoom({ teamId, teamHue, players: allPlayers }) {
                     <RankBadge rank={p.rank} div={p.rankDiv} size="sm" />
                   </div>
                   <div className="flex items-center gap-3 mt-2.5" style={{ fontFamily: "'IBM Plex Mono',monospace" }}>
-                    <span className="text-xs"><span style={{ color: "#5b8dff" }}>{p.acs}</span><span className="text-[9px] ml-0.5" style={{ color: "rgba(200,215,255,0.4)" }}>GPM</span></span>
                     <span className="text-xs"><span style={{ color: "#3be8d8" }}>{p.kda}</span><span className="text-[9px] ml-0.5" style={{ color: "rgba(200,215,255,0.4)" }}>KDA</span></span>
                     <span className="text-xs"><span style={{ color: "#c08bff" }}>{p.hs}%</span><span className="text-[9px] ml-0.5" style={{ color: "rgba(200,215,255,0.4)" }}>HS</span></span>
                     {!picked && <span className="ml-auto text-xs" style={{ color: "rgba(236,243,255,0.55)" }}>{fmt(r.bid)}</span>}
@@ -3870,7 +3865,7 @@ function MapTile({ m, onClick, state, stamp, stampColor, disabled }) {
 
 // SEASON LEADERBOARD — the league's single source of truth for player points.
 // Reads match_results (host's Report Match) and ranks by AVERAGE PERFORMANCE
-// SCORE across every match of every tournament (GPM for matches from before
+// SCORE across every match of every tournament (ACS for matches from before
 // Valorant's switch; see perfOf).
 //
 // Average rather than total, so someone who plays six matches isn't ahead of
@@ -4060,7 +4055,7 @@ function draftValue(list) {
 const DRAFT_VALUE_MIN = 6;   // fewer drafted players with a game than this and the ranks mean nothing
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 
-// This tournament's average GPM per player, refreshed every 30s.
+// This tournament's average kills per player, refreshed every 30s.
 // { userId: { m, sum } }, or null while loading.
 function useEventPerf(eventId) {
   const [perf, setPerf] = useState(null);
@@ -4093,7 +4088,7 @@ function useEventPerf(eventId) {
 function draftedWithPerf(board, perf) {
   const teamOf = (id) => (board?.teams || []).find((t) => t.id === id);
   const drafted = (board?.players || []).filter((p) => p.status === "sold" && Number(p.soldPrice) > 0);
-  // The offline demo has no match reports; its tracker GPM stands in so the panel can be seen.
+  // The offline demo has no match reports; its tracker number stands in so the panel can be seen.
   return drafted.map((p) => {
     const a = DEMO ? (p.acs ? { m: 1, sum: Number(p.acs) } : null) : perf?.[p.id];
     return a && a.m > 0 ? { id: p.id, name: p.name, price: Number(p.soldPrice), perf: Math.round((a.sum / a.m) * 10) / 10, m: a.m, team: teamOf(p.soldTo) } : null;
@@ -4166,7 +4161,7 @@ function Leaderboard({ isAdmin, board, eventId }) {
   // "best" is the main ranking: kills, assists and deaths on an equal footing
   // whatever the length of the match (see bestScores). Top kills and Supports
   // are the raw per-game numbers, one tap away.
-  // A last view, "value": every drafted player's price rank against their GPM
+  // A last view, "value": every drafted player's price rank against their kills
   // rank in this tournament, the same sum as the Steal of the draft panel.
   const [sortBy, setSortBy] = useState("best");
   const [rows, setRows] = useState(null);
@@ -7244,9 +7239,8 @@ function DraftApp({ auth, browse, chrome, initialView }) {
                     <span className="text-xs font-bold uppercase tracking-widest" style={{ fontFamily: "'Rajdhani',sans-serif", color: r.c }}>{rankLabel(p.rank, p.rankDiv)}</span>
                   </div>
                 </div>
-                {(p.kda != null || p.acs != null || p.hs != null) && <div className="flex gap-3 mt-3 text-xs" style={{ fontFamily: "'IBM Plex Mono',monospace" }}>
+                {(p.kda != null || p.hs != null) && <div className="flex gap-3 mt-3 text-xs" style={{ fontFamily: "'IBM Plex Mono',monospace" }}>
                   <span style={{ color: "#00e5ff" }}>KDA {p.kda == null ? "—" : Number(p.kda).toFixed(2)}</span>
-                  <span style={{ color: "#ff4655" }}>GPM {p.acs == null ? "—" : p.acs}</span>
                   <span style={{ color: "#9d6bff" }}>XPM {p.hs == null ? "—" : p.hs}</span>
                 </div>}
                 {missing && (
@@ -7340,7 +7334,7 @@ function DraftApp({ auth, browse, chrome, initialView }) {
                   {p.isCaptain ? "★ Captain" : tm ? `${tm.name} · ${fmt(p.soldPrice)}` : `Available · opens ${fmt(r.bid)}`}</p>
               </div>
               <PaidChip userId={p.id} compact />
-              <PoolCardGpm p={p} />
+              <PoolCardKda p={p} />
             </button>
           );
           return (
@@ -8402,7 +8396,7 @@ function CardArt({ hue, agent }) {
   );
 }
 
-// Your form, oldest to newest: a line of performance score per match (GPM for
+// Your form, oldest to newest: a line of performance score per match (ACS for
 // matches from before Valorant's switch), each point coloured by result. The
 // chips underneath say W/L without needing the key.
 function FormStrip({ games, part = "both", w = 150 }) {
@@ -8473,7 +8467,7 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
         const pos = table.findIndex((r) => r.id === viewerId);
         const mine = (mrs || []).filter((r) => r.user_id === viewerId && played(r.stat_payload))
           .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-          .map((r) => ({ perf: Math.round(perfOf(r.stat_payload)), unit: perfUnit(r.stat_payload), won: !!r.team_won }));
+          .map((r) => ({ perf: Math.round(perfOf(r.stat_payload)), won: !!r.team_won }));
         // League average of the same tracker stats the radar plots, so the two
         // shapes are like for like.
         const mean = (k) => {
@@ -8590,7 +8584,7 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
             <svg viewBox="-24 -8 248 220" width="210" height="186" aria-hidden>
               {[80, 56, 32].map((r) => <polygon key={r} points={pent(r)} fill="none" stroke={ghost} strokeWidth="1" />)}
               <polygon points={pent(80)} fill="none" stroke="rgba(125,166,255,0.4)" strokeWidth="1.4" strokeDasharray="5 5" />
-              {["KDA", "GPM", "XPM", "WIN%", "RANK"].map((k, i) => {
+              {["FIGHT", "FARM", "SUPPORT", "PUSH", "HEROES"].map((k, i) => {
                 const t = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
                 return <text key={k} x={100 + 96 * Math.cos(t)} y={104 + 96 * Math.sin(t)} textAnchor="middle"
                   fontSize="9" fontWeight="700" fill="rgba(200,215,255,0.3)" letterSpacing="1">{k}</text>;
@@ -8613,7 +8607,6 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
   const num = (v) => (v == null || v === "" ? null : Number(v));
   const tiles = [
     { v: num(profile.kda), f: (x) => String(+x.toFixed(2)), label: "KDA", col: "#00e5ff" },
-    { v: num(profile.acs), f: (x) => String(Math.round(x)), label: "GPM", col: "#ff4655" },
     { v: num(profile.hs),  f: (x) => String(Math.round(x)), label: "XPM", col: "#af9aec" },
     { v: num(profile.win), f: (x) => Math.round(x) + "%",   label: "WIN", col: "#3ddc84" },
   ].filter((t) => t.v != null);
@@ -8626,7 +8619,7 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
   const peakCol = RANKS[profile.peak_rank]?.c || "#9af5c2";
 
   // Layout from the Figma pass: identity top-left, radar beside league rank
-  // and season points, a baseline row of GPM / record, and the agent standing
+  // and season points, a baseline row of stats / record, and the agent standing
   // in the right half with the head breaking out above the card. The figure
   // is drawn OUTSIDE the clipped panel so it can do that.
   const art = agentArt(profile.agent);
@@ -8711,7 +8704,7 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
             {!lg && <Skeleton rows={3} />}
             {/* Before a first league match there's no league rank or points to
                 show, so the card leads with the tracker numbers instead. */}
-            {lg && !lg.played && tiles.slice(0, 2).map((t) => (
+            {lg && !lg.played && tiles.slice(0, 1).map((t) => (
               <div key={t.label}>
                 <div style={BIG(t.col)}><CountUp to={t.v} format={t.f} /></div>
                 <div style={LBL}>{t.label}</div>
@@ -8742,7 +8735,7 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
         </div>
 
         {/* Baseline: this league's performance score and record, form under the
-            figure. No arrow against the tracker any more: that's GPM, this isn't. */}
+            figure. No arrow against the tracker any more: that's a tracker stat, this isn't. */}
         <div style={{ display: "flex", alignItems: "flex-end", gap: 40, flexWrap: "wrap" }}>
           {lg && lg.played > 0 ? <>
             <div>
@@ -8760,7 +8753,7 @@ function YourCard({ profile, viewerId, myTeam, onGo }) {
               <div style={LBL}>Form · kills per game</div>
             </div>
           </> : lg && !lg.failed ? <>
-            {tiles.slice(2).map((t) => (
+            {tiles.slice(1).map((t) => (
               <div key={t.label}>
                 <div style={BIG(t.col)}><CountUp to={t.v} format={t.f} /></div>
                 <div style={LBL}>{t.label}</div>
@@ -9500,7 +9493,7 @@ function CaptainsGlance({ players, teams, onOpen }) {
 function ScoutGlance({ players, onOpen }) {
   const score = (p) => RANK_LIST.indexOf(p.rank) * 10 + Number(p.rankDiv || 0);
   const pool = (players || []).filter((p) => !p.isCaptain && p.poolEligible !== false)
-    .sort((a, b) => score(b) - score(a) || Number(b.acs || 0) - Number(a.acs || 0)).slice(0, 6);
+    .sort((a, b) => score(b) - score(a) || Number(b.kda || 0) - Number(a.kda || 0)).slice(0, 6);
   if (!pool.length) return <Empty title="Nobody in the pool" hint="Approved players appear here." />;
   const [first, ...rest] = pool;
   return (
@@ -9510,7 +9503,7 @@ function ScoutGlance({ players, onOpen }) {
           <RankBadge rank={first.rank} div={first.rankDiv} size="md" />
           <span style={{ fontSize: "0.62em" }}>{rankLabel(first.rank, first.rankDiv)}</span></span>}
         name={<PName uid={first.id} onOpen={onOpen}>{first.name}</PName>}
-        sub={[first.role, first.agent !== "—" && first.agent, first.acs && `${first.acs} GPM`].filter(Boolean).join(" · ")}
+        sub={[first.role, first.agent !== "—" && first.agent, first.kda && `${Number(first.kda).toFixed(2)} KDA`].filter(Boolean).join(" · ")}
         hue={RANKS[first.rank]?.c || "#7da6ff"} />
       <div style={{ flex: "2 1 300px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 13, minWidth: 0 }}>
         {rest.map((p, i) => (
@@ -9522,7 +9515,7 @@ function ScoutGlance({ players, onOpen }) {
             <span style={{ flex: "0 0 34px", fontFamily: MONO, fontSize: 9, color: DIM, letterSpacing: "0.06em" }}>
               {ROLE_ABBR[p.role] || "FLX"}</span>
             <span style={{ flex: "0 0 52px", textAlign: "right", fontFamily: MONO, fontSize: 12, color: "#ff8f9a" }}>
-              {p.acs ? `${p.acs}` : "—"}<span style={{ fontSize: 8.5, color: DIM }}> GPM</span></span>
+              {p.kda ? Number(p.kda).toFixed(2) : "—"}<span style={{ fontSize: 8.5, color: DIM }}> KDA</span></span>
           </div>
         ))}
       </div>
@@ -9883,11 +9876,7 @@ async function fetchRosterForEvent(eventId) {
   };
 }
 
-// Leagues report GPM (custom games still show it), so every score is labelled
-// GPM, including the few matches saved as performance score before the switch.
-const perfUnit = () => "GPM";
-
-// Dota: +50 a win, plus kills and half your assists. GPM isn't in it.
+// Dota: +50 a win, plus kills and half your assists.
 function matchPoints({ won, kills, assists }) {
   const win = won ? 50 : 0;
   return win + Math.round((Number(kills) || 0) + (Number(assists) || 0) / 2);
@@ -10067,7 +10056,7 @@ function WeekendApp({ auth, event, isHost, isTrueHost, account, onSignOut, onBac
   }
 
   // Fetch this tournament's full roster: registered captains, the non-captain
-  // player pool, and everyone's scouting profiles (rank/KDA/GPM/HS/win).
+  // player pool, and everyone's scouting profiles (rank/KDA/XPM/win).
   async function fetchWeekendRoster() { return fetchRosterForEvent(ev.id); }
 
   // Build this tournament's draft board from its registered captains.
@@ -10273,8 +10262,8 @@ function WeekendApp({ auth, event, isHost, isTrueHost, account, onSignOut, onBac
       try {
         const { data: mrs } = await __sb.from("match_results").select("user_id, points_computed, team_won, stat_payload").eq("event_id", ev.id);
         const rows = mrs || [];
-        // MVP: top average GPM over the games they actually played, the same
-        // rule as the leaderboard's GPM tab. One huge game used to win it.
+        // MVP: top average kills over the games they actually played, the same
+        // rule as the leaderboard's Top kills tab. One huge game used to win it.
         const perfBy = {};
         rows.forEach(r => {
           const sp = r.stat_payload || {};
@@ -10533,9 +10522,9 @@ async function postResultToDiscord(ev, A, B, rows, winner, scoreA, scoreB, mapNo
     const jwt = sess?.session?.access_token;
     if (!jwt) return;
     const players = rows.map((r) => ({
-      name: r.stat_payload?.name, perf: gpmOf(r.stat_payload), unit: perfUnit(r.stat_payload), hero: r.stat_payload?.hero || null,
+      name: r.stat_payload?.name, hero: r.stat_payload?.hero || null,
       kills: r.stat_payload?.k, assists: r.stat_payload?.a, deaths: r.stat_payload?.d ?? 0,
-    })).sort((x, y) => (y.perf || 0) - (x.perf || 0));
+    })).sort((x, y) => (y.kills || 0) - (x.kills || 0) || (x.deaths || 0) - (y.deaths || 0));
     const send = (mode, payload) => fetch(apiUrl("/api/discord-arena"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
@@ -10574,9 +10563,7 @@ function MatchReport({ ev, onDone, prefill }) {
     if (Number.isFinite(x) && Number.isFinite(y) && x !== y) setWinner(x > y ? "A" : "B");
   };
   const [label, setLabel] = useState("");
-  // userId → {k, a, ps, unit}. `ps` holds the scoreboard's performance score;
-  // unit "acs" marks a line that came from an GPM scoreboard (a match from
-  // before Valorant's switch, being corrected), so it's saved back as GPM.
+  // userId → {k, d, a, x}. `x` is whatever else the import knew (hero, XPM…).
   const [lines, setLines] = useState({});
   const [extras, setExtras] = useState({ A: [], B: [] }); // subs pulled into this match
   const [allRegs, setAllRegs] = useState([]); // every registrant this tournament (sub pool)
@@ -10697,8 +10684,7 @@ function MatchReport({ ev, onDone, prefill }) {
     const ls = {};
     rows.forEach(r => {
       const sp = r.stat_payload || {};
-      ls[r.user_id] = { k: String(sp.k ?? ""), a: String(sp.a ?? ""), d: String(sp.d ?? ""), ps: String(sp.ps ?? sp.acs ?? ""),
-        unit: sp.ps == null && sp.acs != null ? "acs" : "ps" };
+      ls[r.user_id] = { k: String(sp.k ?? ""), a: String(sp.a ?? ""), d: String(sp.d ?? "") };
     });
     setLines(ls);
     // Anyone in the saved match who isn't on the current roster is a sub.
@@ -10726,9 +10712,9 @@ function MatchReport({ ev, onDone, prefill }) {
     if (seriesBo && mapNo) { openMap(mapNo, Object.fromEntries(saved), teams); return; }
     setEditing(null); setLines({}); setLabel(""); setExtras({ A: [], B: [] }); setErr("");
   }
-  const line = (uid) => lines[uid] || { k: "", a: "", ps: "", unit: "acs" };
+  const line = (uid) => lines[uid] || { k: "", a: "" };
   const setLine = (uid, k, v) => setLines(ls => ({ ...ls, [uid]: { ...line(uid), [k]: v.replace(/[^0-9]/g, "") } }));
-  const ptsFor = (uid, won) => matchPoints({ won, perf: line(uid).ps, kills: line(uid).k, assists: line(uid).a });
+  const ptsFor = (uid, won) => matchPoints({ won, kills: line(uid).k, assists: line(uid).a });
 
   async function readScreenshot(file) {
     if (!file) return;
@@ -10816,7 +10802,7 @@ function MatchReport({ ev, onDone, prefill }) {
         const hero = heroes[pl.hero_id] || `Hero ${pl.hero_id}`;
         const radiant = pl.isRadiant != null ? !!pl.isRadiant : pl.player_slot < 128;
         return { srcName: `${pl.personaname || "Anonymous"} · ${hero} · ${radiant ? "Radiant" : "Dire"}`,
-          playerId: pid, perf: pl.gold_per_min ?? 0, kills: pl.kills ?? 0, deaths: pl.deaths ?? 0, assists: pl.assists ?? 0, first: radiant,
+          playerId: pid, kills: pl.kills ?? 0, deaths: pl.deaths ?? 0, assists: pl.assists ?? 0, first: radiant,
           // Kept on the saved row for match pages and Discord; not scored.
           extra: { hero, xpm: pl.xp_per_min ?? null, lh: pl.last_hits ?? null, nw: pl.net_worth ?? pl.total_gold ?? null,
             hd: pl.hero_damage ?? null, matchId: String(m.match_id || id), dur: m.duration ?? null } };
@@ -10884,8 +10870,7 @@ function MatchReport({ ev, onDone, prefill }) {
         const first = row.team === 1 ? true : row.team === 2 ? false : null;
         const teamName = first == null ? null : (body.teams || [])[first ? 0 : 1] || (first ? "Team 1" : "Team 2");
         return { srcName: [row.name, row.hero, teamName].filter(Boolean).join(" · "),
-          // GPM is often cut off in a screenshot: leave it blank, not 0.
-          playerId: m ? m.id : null, perf: row.perf || "", kills: row.kills ?? 0, deaths: row.deaths ?? 0, assists: row.assists ?? 0, first,
+          playerId: m ? m.id : null, kills: row.kills ?? 0, deaths: row.deaths ?? 0, assists: row.assists ?? 0, first,
           extra: { ...(row.hero ? { hero: row.hero } : {}), ...(row.xpm ? { xpm: row.xpm } : {}) } };
       });
       decideWinner(rows, body.winner === 1 ? true : body.winner === 2 ? false : null, () => "(read from the screenshot)");
@@ -10918,7 +10903,7 @@ function MatchReport({ ev, onDone, prefill }) {
       const next = { ...ls };
       for (const row of shot) {
         if (!row.playerId) continue;
-        next[row.playerId] = { k: String(row.kills), a: String(row.assists), ps: row.perf === "" || row.perf == null ? "" : String(row.perf), d: String(row.deaths ?? ""), unit: "ps", x: row.extra || null };
+        next[row.playerId] = { k: String(row.kills), a: String(row.assists), d: String(row.deaths ?? ""), x: row.extra || null };
       }
       return next;
     });
@@ -10950,12 +10935,9 @@ function MatchReport({ ev, onDone, prefill }) {
             // teamId is the board's stable slot id — it survives a captain
             // renaming the team. `team` is the name as it stood when reported,
             // kept so historical results read correctly.
-            // Performance score saves as `ps`. Only a line that came from an GPM
-            // scoreboard saves as `acs`, so the two are never confused later.
             stat_payload: { name: p.name, team: team.name, teamId: team.id || null, k: +l.k || 0, a: +l.a || 0,
               ...(l.d != null && l.d !== "" ? { d: +l.d || 0 } : {}),
               ...(l.x || {}),
-              ...(l.unit === "acs" ? { acs: +l.ps || 0 } : { ps: +l.ps || 0 }),
               // Round score, same on every row of the match — the only place it
               // can live, since match_results has no score column of its own.
               ...(scoreAx !== "" && scoreBx !== "" ? { scoreA: +scoreAx, scoreB: +scoreBx } : {}) },
@@ -11061,7 +11043,7 @@ function MatchReport({ ev, onDone, prefill }) {
           {linePlayers.length > 0 && (
             <div aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px" }}>
               <span style={{ flex: 1, minWidth: 90 }} />
-              {["K", "D", "A", "GPM"].map((h) => (
+              {["K", "D", "A"].map((h) => (
                 <span key={h} style={{ width: 54, textAlign: "center", fontSize: 10, letterSpacing: "0.16em", fontWeight: 700, color: "rgba(200,215,255,0.45)" }}>{h}</span>
               ))}
               <span style={{ width: 58 }} />
@@ -11075,13 +11057,10 @@ function MatchReport({ ev, onDone, prefill }) {
                 {p.isCaptain && <span style={{ fontSize: 9.5, letterSpacing: "0.1em", color: "#f5c453", marginLeft: 6 }}>CAPT</span>}
                 {!ok && <span title="No account — stats can't be saved for this player" style={{ display: "block", fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(245,196,83,0.85)", fontWeight: 700 }}>no account · won't save</span>}
               </span>
-              {/* K, D, A, GPM — the order Dota's scoreboard reads in. Only K and A score. */}
+              {/* K, D, A — the order Dota's scoreboard reads in. Only K and A score. */}
               <input placeholder="K" value={line(p.id).k} onChange={e => setLine(p.id, "k", e.target.value)} style={statS} aria-label={`${p.name} kills`} />
               <input placeholder="D" value={line(p.id).d ?? ""} onChange={e => setLine(p.id, "d", e.target.value)} style={statS} aria-label={`${p.name} deaths`} />
               <input placeholder="A" value={line(p.id).a} onChange={e => setLine(p.id, "a", e.target.value)} style={statS} aria-label={`${p.name} assists`} />
-              <input placeholder="GPM" title="GPM (recorded, not scored)"
-                value={line(p.id).ps} onChange={e => setLine(p.id, "ps", e.target.value)} style={{ ...statS, color: "rgba(236,243,255,0.7)" }}
-                aria-label={`${p.name} GPM`} />
               <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, color: won ? "#3ddc84" : "#7da6ff", width: 58, textAlign: "right" }}>{ptsFor(p.id, won)} pts</span>
               {extras[side].some(x => x.id === p.id) &&
                 <button onClick={() => setExtras(ex => ({ ...ex, [side]: ex[side].filter(x => x.id !== p.id) }))} aria-label={`Remove sub ${p.name}`} style={{ background: "none", border: "none", color: "#ff8a94", cursor: "pointer", fontSize: 13, padding: "0 2px" }}>✕</button>}
@@ -11109,7 +11088,7 @@ function MatchReport({ ev, onDone, prefill }) {
       <div style={{ textAlign: "center", marginBottom: 24 }}>
         <div style={{ fontSize: 12, letterSpacing: "0.35em", color: "#5b8dff", fontWeight: 700, textTransform: "uppercase", textShadow: "0 0 14px rgba(61,123,255,0.6)" }}>// {weekendName(ev)} · Match report</div>
         <h1 style={{ fontSize: 34, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em", margin: "6px 0 4px" }}>Record a <span style={{ color: "#3d7bff" }}>Match</span></h1>
-        <p style={{ color: "rgba(200,215,255,0.55)", margin: 0, fontSize: 13 }}>+50 a win · kills · half your assists. GPM is recorded but doesn't score.</p>
+        <p style={{ color: "rgba(200,215,255,0.55)", margin: 0, fontSize: 13 }}>+50 a win · kills · half your assists.</p>
       </div>
       <div style={panel}>
         <span style={{ position: "absolute", left: 0, top: 0, width: 9, height: 9, borderLeft: "2px solid #3d7bff", borderTop: "2px solid #3d7bff" }} />
@@ -11276,11 +11255,11 @@ function MatchReport({ ev, onDone, prefill }) {
                         ))}
                       </select>
                       <span style={{ flex: 1 }} />
-                      {["kills", "deaths", "assists", "perf"].map((f) => (
+                      {["kills", "deaths", "assists"].map((f) => (
                         <label key={f} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <span style={{ fontSize: 9.5, letterSpacing: "0.1em", textTransform: "uppercase", color: "rgba(200,215,255,0.4)" }}>{f === "perf" ? "GPM" : f === "kills" ? "K" : f === "deaths" ? "D" : "A"}</span>
+                          <span style={{ fontSize: 9.5, letterSpacing: "0.1em", textTransform: "uppercase", color: "rgba(200,215,255,0.4)" }}>{f === "kills" ? "K" : f === "deaths" ? "D" : "A"}</span>
                           <input value={row[f]} inputMode="numeric"
-                            onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ""); setShot((rs) => rs.map((r, k) => k === i ? { ...r, [f]: v === "" ? (f === "perf" ? "" : 0) : Number(v) } : r)); }}
+                            onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ""); setShot((rs) => rs.map((r, k) => k === i ? { ...r, [f]: v === "" ? 0 : Number(v) } : r)); }}
                             style={{ width: 52, padding: "4px 6px", background: "rgba(10,16,30,0.85)", border: "1px solid rgba(120,150,220,0.25)", color: "#ecf3ff", fontFamily: "'IBM Plex Mono',monospace", fontSize: 12, textAlign: "center" }} />
                         </label>
                       ))}

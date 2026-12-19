@@ -104,11 +104,10 @@ const DOTA_SCHEMA = {
           kills: { type: "INTEGER" },
           deaths: { type: "INTEGER" },
           assists: { type: "INTEGER" },
-          gpm: { type: "INTEGER" },
           xpm: { type: "INTEGER" },
         },
-        propertyOrdering: ["name", "hero", "team", "kills", "deaths", "assists", "gpm", "xpm"],
-        required: ["name", "hero", "team", "kills", "deaths", "assists", "gpm", "xpm"],
+        propertyOrdering: ["name", "hero", "team", "kills", "deaths", "assists", "xpm"],
+        required: ["name", "hero", "team", "kills", "deaths", "assists", "xpm"],
       },
     },
   },
@@ -136,8 +135,6 @@ Then one row per player, from both teams (normally 10 rows):
 - "hero": the hero they played, if shown (otherwise an empty string).
 - "team": "team1" or "team2", whichever table the row is in.
 - "kills", "deaths", "assists": from the K / D / A columns, in that order.
-- "gpm": gold per minute (column "GPM" or "Gold/min"), or 0 if that column is
-  not visible. Never use net worth ("NET") or total gold.
 - "xpm": experience per minute (column "XPM" or "XP/min"), or 0 if not shown.
 
 Read the digits carefully and do not guess. If a number is not clearly legible,
@@ -272,13 +269,12 @@ export default async function handler(req, res) {
           kills: clampInt(x.kills, 0, 200),
           deaths: clampInt(x.deaths, 0, 200),
           assists: clampInt(x.assists, 0, 200),
-          perf: clampInt(x.gpm, 0, 3000),
           xpm: clampInt(x.xpm, 0, 5000),
         }));
       if (!clean.length) return res.status(422).json({ error: "No player rows found in that image." });
       const nm = (v) => String(v || "").trim().slice(0, 40);
       return res.status(200).json({ rows: clean, winner: grp(parsed?.winner),
-        teams: [nm(parsed?.team1), nm(parsed?.team2)], kind: "gpm" });
+        teams: [nm(parsed?.team1), nm(parsed?.team2)] });
     }
     const kind = parsed?.scoreKind === "acs" ? "acs" : "ps";
     // Normalise and clamp: a hallucinated 99999 should not reach the UI.

@@ -1038,7 +1038,7 @@ const odCached = (key) => {
   catch { return null; }
 };
 const odStore = (key, d) => { try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), d })); } catch { /* private mode */ } };
-// The small pool cards only need KDA / GPM / XPM: one request (totals), not three.
+// The small pool cards only need KDA / XPM: one request (totals), not three.
 const DOTA_LITE = new Map(), DOTA_PENDING = new Map();
 function useDotaLite(steamId, dotabuff) {
   const acc = dotaAccountId(steamId, dotabuff);
@@ -1143,7 +1143,7 @@ function DotaRadar({ steamId, dotabuff, size = 280, hue = "#f5a623", showStats =
   const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
   const axes = [
     { label: "FIGHTING", v: st.ax.fight, show: `${f1(st.k)}/${f1(st.d)}/${f1(st.a)}` },
-    { label: "FARMING", v: st.ax.farm, show: `${Math.round(st.gpm)} GPM` },
+    { label: "FARMING", v: st.ax.farm, show: `${Math.round(st.lh)} LH` },
     { label: "SUPPORTING", v: st.ax.support, show: `${f1(st.a)} AST` },
     { label: "PUSHING", v: st.ax.push, show: `${(st.td / 1000).toFixed(1)}k TWR` },
     { label: "VERSATILITY", v: st.ax.versatile, show: `${st.heroesPlayed} heroes` },
@@ -1159,7 +1159,6 @@ function DotaRadar({ steamId, dotabuff, size = 280, hue = "#f5a623", showStats =
       <StatRadar player={{}} axes={axes} size={size} hue={hue} />
       {showStats && (
         <div style={{ display: "grid", gap: 6 }}>
-          {row("Avg GPM", Math.round(st.gpm))}
           {row("Avg XPM", Math.round(st.xpm))}
           {row("Avg last hits", Math.round(st.lh))}
           {row("KDA", st.kda.toFixed(2))}
@@ -1188,8 +1187,6 @@ function StatRadar({ player, size = 200, hue, compare = null, axes: axesIn = nul
   const axes = axesIn || [
     { label: "KDA",  v: Math.min(player.kda / 4, 1),
       show: player.kda != null ? Number(player.kda).toFixed(2) : "—" },
-    { label: "GPM",  v: Math.min(player.acs / 700, 1),
-      show: player.acs != null ? String(Math.round(player.acs)) : "—" },
     { label: "XPM",  v: Math.min(player.hs / 800, 1),
       show: player.hs != null ? String(Math.round(player.hs)) : "—" },
     { label: "WIN%", v: Math.min((player.win || 0) / 100, 1),
@@ -1211,7 +1208,6 @@ function StatRadar({ player, size = 200, hue, compare = null, axes: axesIn = nul
   // comparable — the point of drawing a league average at all.
   const ghost = compare ? [
     Math.min((compare.kda || 0) / 1.8, 1),
-    Math.min((compare.acs || 0) / 320, 1),
     Math.min((compare.hs || 0) / 45, 1),
     Math.min((compare.win || 0) / 100, 1),
     (RANK_LIST.indexOf(compare.rank) + 1) / RANK_LIST.length,
@@ -3381,8 +3377,8 @@ function PlayerProfile({ userId, onBack, footer, lead }) {
           {/* identity panel — contained gradient, watermark lives INSIDE it (no bleed) */}
           <div style={{ position: "relative", overflow: "hidden", borderRadius: 14, padding: "22px 22px 18px", border: "1px solid rgba(255,255,255,0.08)",
             background: `linear-gradient(120deg, ${hue}3a, ${hue}18 55%, rgba(10,13,22,0.35))` }}>
-            <span style={{ position: "absolute", right: -8, top: -22, fontSize: 128, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.04em", color: "rgba(255,255,255,0.07)", fontFamily: "'Rajdhani',sans-serif", pointerEvents: "none", userSelect: "none" }}>{avgPerf || p.acs || ""}</span>
-            {(avgPerf || p.acs) ? <span style={{ position: "absolute", right: 16, top: 96, fontSize: 10, letterSpacing: 3, fontWeight: 700, color: "rgba(255,255,255,0.16)", fontFamily: "'Rajdhani',sans-serif" }}>{avgPerf ? "KILLS/G" : "GPM"}</span> : null}
+            <span style={{ position: "absolute", right: -8, top: -22, fontSize: 128, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.04em", color: "rgba(255,255,255,0.07)", fontFamily: "'Rajdhani',sans-serif", pointerEvents: "none", userSelect: "none" }}>{avgPerf || ""}</span>
+            {avgPerf ? <span style={{ position: "absolute", right: 16, top: 96, fontSize: 10, letterSpacing: 3, fontWeight: 700, color: "rgba(255,255,255,0.16)", fontFamily: "'Rajdhani',sans-serif" }}>KILLS/G</span> : null}
             <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 16 }}>
               <RankCrest rank={rank} div={rankDiv} />
               <div style={{ minWidth: 0 }}>
@@ -3426,8 +3422,8 @@ function PlayerProfile({ userId, onBack, footer, lead }) {
 
           {/* scouting stats — value-first, exactly the card's Stat treatment */}
           {false ? (
-            <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: "auto" }}>
-              {[["KDA", p.kda != null ? p.kda : null, "#00e5ff"], ["GPM", p.acs != null ? p.acs : null, "#ff4655"], ["XPM", p.hs != null ? p.hs : null, "#9d6bff"], ["WIN %", p.win != null ? p.win + "%" : null, "#3ddc84"]].map(([lb, v, c], i) => (
+            <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: "auto" }}>
+              {[["KDA", p.kda != null ? p.kda : null, "#00e5ff"], ["XPM", p.hs != null ? p.hs : null, "#9d6bff"], ["WIN %", p.win != null ? p.win + "%" : null, "#3ddc84"]].map(([lb, v, c], i) => (
                 <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "12px 4px", borderRadius: 8, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
                   <span style={{ fontSize: 21, fontWeight: 700, lineHeight: 1, color: v == null ? "rgba(200,215,255,0.3)" : c, fontFamily: "'Rajdhani',sans-serif", textShadow: v == null ? "none" : `0 0 14px ${c}66` }}>{v == null ? "—" : v}</span>
                   <span style={{ fontSize: 9.5, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(236,243,255,0.5)", fontWeight: 600 }}>{lb}</span>
@@ -6318,8 +6314,8 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
     loadPlayerBoard();
   }
 
-  // Player season leaderboard, ranked by average GPM over the games each player
-  // actually played (the tournament leaderboard's GPM rule). Points ride along.
+  // Player season leaderboard, ranked by kills a game over the games each player
+  // actually played (the tournament leaderboard's rule). Points ride along.
   async function loadPlayerBoard() {
     try {
       const { data: mrs } = await __sb.from("match_results")
@@ -7118,9 +7114,9 @@ async function activeStrikeCount(userId) {
 // averages (the two share a range). Tracker profiles are still GPM and never
 // go through this.
 // Dota ranks on kills: this is the number every leaderboard, the season race
-// and the MVP rank by. GPM (saved as `ps`) is shown but decides nothing.
+// and the MVP rank by. GPM isn't shown or saved any more; older rows still carry
+// it as `ps`.
 function perfOf(sp) { return Number(sp?.k ?? 0) || 0; }
-const gpmOf = (sp) => Number(sp?.ps ?? sp?.acs ?? 0) || 0;
 const one = (x) => Math.round(x * 10) / 10;
 // Scouting profile — the stats captains study before bidding. Saved once per
 // player (player_profiles), reused across tournaments, feeds the draft-pool cards.
@@ -7274,7 +7270,6 @@ function ScoutProfileCard({ userId, onSaved, embedded = false, resume = null }) 
         if (body.peakRank) next.peakRankDiv = body.peakRankDiv ? String(body.peakRankDiv) : "";
         put("agent", body.agent, "agent");
         put("kda", body.kda, "KDA");
-        put("acs", body.acs, "GPM");
         put("hs", body.hs, "HS%");
         put("win", body.win, "win%");
         return next;
@@ -7467,7 +7462,7 @@ function ScoutProfileCard({ userId, onSaved, embedded = false, resume = null }) 
             </select></label>
           <label style={{ gridColumn: "1 / -1" }}><span style={labS}>Main heroes</span>
             <input value={d.agent} placeholder="e.g. Invoker, Pudge" onChange={e => setD({ ...d, agent: e.target.value })} style={fieldS} /></label>
-          {/* No typed-in KDA/GPM/XPM/Win%: the playstyle radar reads them from OpenDota. */}
+          {/* No typed-in KDA/XPM/Win%: the playstyle radar reads them from OpenDota. */}
         </div>
 
         {(() => {
@@ -7521,7 +7516,7 @@ export {
   PlayerProfile, RANKS, RANK_LIST, READ_FONT, ROLE_GLYPH, RankCrest, SEC_LABEL, SEC_RULE,
   SHELL_NOTCH, SWEEP_CSS, ScoutProfileCard, SectionHead, ShellStyles, StatRadar, SubDesk, TABBAR,
   TOPBAR, TOPBAR_LINE, TOURNEY_NAV, TeamMono, VoltDateTime, VoltOverlay, __openDialog, __sb,
-  activeStrikeCount, downscaleImage, fmt, glyphNode, gpmOf, hasDivisions, loadDemo, loadProfileGate, perfOf,
+  activeStrikeCount, downscaleImage, fmt, glyphNode, hasDivisions, loadDemo, loadProfileGate, perfOf,
   profileIsComplete, rankLabel, rankOf, shellBtn, useNarrow, visInterval, voltConfirm, voltNotify,
   voltNow, voltToast, weekendName,
 };
