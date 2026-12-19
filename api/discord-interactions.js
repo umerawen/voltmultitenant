@@ -351,7 +351,7 @@ function allMatches(t) {
   else if (t.matches && typeof t.matches === "object") {
     for (const [gid, ms] of Object.entries(t.matches)) {
       const g = (t.groups || []).find((x) => x.id === gid);
-      (ms || []).forEach((m) => push(m, g?.name || "Group"));
+      (ms || []).forEach((m) => push(m, (g?.name || "Group") + (m?.tiebreak ? " tiebreaker" : "")));
     }
   }
   const K = (t.ko || []).length;           // group-stage knockout rounds before the semis
@@ -377,7 +377,7 @@ function tableFor(teamIds, matches, overrides) {
   const row = {};
   (teamIds || []).forEach((id) => { row[id] = { id, p: 0, w: 0, l: 0, pts: 0, rf: 0, ra: 0 }; });
   for (const m of matches || []) {
-    if (!m?.done || !row[m.teamA] || !row[m.teamB]) continue;
+    if (!m?.done || m.tiebreak || !row[m.teamA] || !row[m.teamB]) continue;
     const a = tally(m, m.teamA), b = tally(m, m.teamB);
     row[m.teamA].rf += a.rf; row[m.teamA].ra += a.ra;
     row[m.teamB].rf += b.rf; row[m.teamB].ra += b.ra;
@@ -390,15 +390,16 @@ function tableFor(teamIds, matches, overrides) {
     const ov = overrides?.[id];
     return ov ? { ...r, ...ov } : r;
   });
-  const h2h = (x, y) => {
+  // A tiebreaker adds no points; it only orders two teams level on them.
+  const h2h = (x, y, tiebreak = false) => {
     for (const m of matches || []) {
-      if (!m?.done) continue;
+      if (!m?.done || !!m.tiebreak !== tiebreak) continue;
       if ((m.teamA === x && m.teamB === y) || (m.teamA === y && m.teamB === x))
         return m.winner === x ? -1 : m.winner === y ? 1 : 0;
     }
     return 0;
   };
-  return rows.sort((a, b) => b.pts - a.pts || b.diff - a.diff || b.rf - a.rf || h2h(a.id, b.id));
+  return rows.sort((a, b) => b.pts - a.pts || h2h(a.id, b.id, true) || b.diff - a.diff || b.rf - a.rf || h2h(a.id, b.id));
 }
 
 // Monospace so the columns line up on phones as well as desktop.

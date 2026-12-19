@@ -173,6 +173,19 @@ export function demoBoard(scene, h) {
   const at = (hrs) => { const d = new Date(); d.setHours(19 + Math.floor(hrs / 2), (hrs % 2) * 30, 0, 0); return d.toISOString(); };
   const votes = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["v" + i, { name: PLAYERS[i][0], side: i % 3 ? "a" : "b" }]));
 
+  // Two groups into double elimination, Group A level on points all round.
+  if (scene === "tiebreak") {
+    const groups = [0, 1].map((g) => ({ id: "g" + g, name: "Group " + "AB"[g], teamIds: ids.slice(g * 3, g * 3 + 3) }));
+    const t = { format: "group", playoff: "de", bo: 1, overrides: {}, locked: true, createdAt: Date.now(), groups, matches: {}, final: null };
+    groups.forEach((g, gi) => {
+      t.matches[g.id] = h.roundRobinMatches(g.teamIds, 1);
+      t.matches[g.id].forEach((m, i) => play(m, gi || i !== 1 ? 1 : 0, gi || i !== 1 ? 0 : 1));
+    });
+    s.tournament = t;
+    h.syncFinal(s, t);
+    return s;
+  }
+
   if (scene === "bracket" || scene === "final") {
     const eight = [...ids, null, null];
     const t = { format: "single", bo: 1, overrides: {}, locked: true, createdAt: Date.now(), slots: eight, rounds: h.buildSingleElim(eight, 1) };

@@ -138,7 +138,7 @@ function computeSeasonPoints(s) {
   const ensure = (id) => { if (id && !acc[id]) acc[id] = { teamId: id, won: 0, lost: 0, pts: 0 }; };
   const allMatches = tournamentMatches(t);
   for (const m of allMatches) {
-    if (!m || !m.done || m.teamA == null || m.teamB == null) continue;
+    if (!m || !m.done || m.tiebreak || m.teamA == null || m.teamB == null) continue;
     ensure(m.teamA); ensure(m.teamB);
     if (m.winner === m.teamA) { acc[m.teamA].won++; acc[m.teamA].pts += 3; acc[m.teamB].lost++; }
     else if (m.winner === m.teamB) { acc[m.teamB].won++; acc[m.teamB].pts += 3; acc[m.teamA].lost++; }
@@ -324,6 +324,8 @@ async function writeWarRoom(teamId, data) {
    A match: { id, teamA, teamB, bo, maps:[{a,b}], done, winner }
      - bo: 1 or 3 (best-of). maps holds per-map scores {a,b}.
      - winner: teamId or null. For byes, teamB=null and winner=teamA.
+     - tiebreak: true on an extra group match between two teams level on points.
+       It adds nothing to the table; its winner is placed above its loser.
    ════════════════════════════════════════════════════════════════════ */
 const tuid = () => "m" + Math.random().toString(36).slice(2, 9);
 
@@ -455,7 +457,7 @@ function computeStandings(teamIds, matches, overrides) {
   const row = {};
   teamIds.forEach((id) => { row[id] = { teamId: id, played: 0, won: 0, lost: 0, pts: 0, rf: 0, ra: 0, diff: 0 }; });
   for (const m of matches) {
-    if (!m.done || m.teamA == null || m.teamB == null) continue;
+    if (!m.done || m.tiebreak || m.teamA == null || m.teamB == null) continue;
     if (!row[m.teamA] || !row[m.teamB]) continue;
     const ta = matchTally(m, m.teamA), tb = matchTally(m, m.teamB);
     row[m.teamA].rf += ta.rf; row[m.teamA].ra += ta.ra;
@@ -468,9 +470,9 @@ function computeStandings(teamIds, matches, overrides) {
   // apply manual overrides (host can hand-edit pts/diff)
   if (overrides) rows = rows.map((r) => overrides[r.teamId] ? { ...r, ...overrides[r.teamId], _ov: true } : r);
   // head-to-head helper between two teams
-  const h2h = (x, y) => {
+  const h2h = (x, y, tiebreak = false) => {
     for (const m of matches) {
-      if (!m.done) continue;
+      if (!m.done || !!m.tiebreak !== tiebreak) continue;
       if ((m.teamA === x && m.teamB === y) || (m.teamA === y && m.teamB === x)) {
         if (m.winner === x) return -1; if (m.winner === y) return 1;
       }
@@ -478,9 +480,26 @@ function computeStandings(teamIds, matches, overrides) {
     return 0;
   };
   rows.sort((a, b) =>
-    b.pts - a.pts || b.diff - a.diff || b.rf - a.rf || h2h(a.teamId, b.teamId) || 0
+    b.pts - a.pts || h2h(a.teamId, b.teamId, true) || b.diff - a.diff || b.rf - a.rf || h2h(a.teamId, b.teamId) || 0
   );
+  // Who holds their place because of a tiebreaker, for the table to say so.
+  for (const m of matches) {
+    if (!m.tiebreak || !m.done || !row[m.teamA] || !row[m.teamB]) continue;
+    const w = rows.find((r) => r.teamId === m.winner), l = rows.find((r) => r.teamId !== m.winner && (r.teamId === m.teamA || r.teamId === m.teamB));
+    if (w && l && w.pts === l.pts) w.tb = true;
+  }
   return rows;
+}
+
+// Pairs in a finished group that are level on points and could still need a
+// tiebreaker: none between them yet, and neither has played a playoff match.
+function tiedPairs(t, g) {
+  const ms = t.matches?.[g.id] || [];
+  if (!ms.length || !ms.every((m) => m.done)) return [];
+  const started = new Set([...(t.ko || []).flat(), ...(t.semis || []), t.final].filter((m) => m?.done && !m.bye).flatMap((m) => [m.teamA, m.teamB]));
+  const rows = computeStandings(g.teamIds, ms, t.overrides).filter((r) => !started.has(r.teamId));
+  const had = (x, y) => ms.some((m) => m.tiebreak && [m.teamA, m.teamB].includes(x) && [m.teamA, m.teamB].includes(y));
+  return rows.flatMap((a, i) => rows.slice(i + 1).filter((b) => b.pts === a.pts && !had(a.teamId, b.teamId)).map((b) => [a.teamId, b.teamId]));
 }
 
 // locate a match inside a tournament by locator: {kind, ...}
@@ -658,6 +677,8 @@ function syncDoubleElim(t, groups) {
   // Each group's top three go in as soon as that group has finished, so the
   // bracket fills in half at a time instead of waiting for the slower group.
   const groupDone = (gi) => groups.length === 2 && !!groups[gi]?.done && groups[gi].rows.length >= 3;
+  // A place waiting on an unplayed tiebreaker stays empty; the rest still fill.
+  const seeded = (g, i) => { const id = g.rows[i]?.teamId || null; return id && g.waiting.has(id) ? null : id; };
   const have = {};
   (t.ko || []).forEach((r) => (r || []).forEach((m) => { if (m?.id) have[m.id] = m; }));
   t.ko = DE_ROUNDS.map((r) => r.map(([id, label, side]) => {
@@ -670,7 +691,7 @@ function syncDoubleElim(t, groups) {
   const get = (id) => (id === "final" ? t.final : have[id] || t.ko.flat().find((m) => m.id === id));
   const W = (id) => { const m = get(id); return m?.done ? m.winner || null : null; };
   const L = (id) => { const m = get(id); return m?.done && m.winner ? (m.winner === m.teamA ? m.teamB : m.teamA) : null; };
-  const from = (f) => (f[0] === "seed" ? (groupDone(f[1]) ? groups[f[1]].rows[f[2]]?.teamId || null : null) : f[0] === "w" ? W(f[1]) : L(f[1]));
+  const from = (f) => (f[0] === "seed" ? (groupDone(f[1]) ? seeded(groups[f[1]], f[2]) : null) : f[0] === "w" ? W(f[1]) : L(f[1]));
   for (const id of DE_ORDER) {
     const m = get(id), [fa, fb] = DE_FEED[id];
     const a = from(fa), b = from(fb);
@@ -680,6 +701,8 @@ function syncDoubleElim(t, groups) {
       // result recorded between two other teams means nothing for the new pair.
       if (!(m.done && fa[0] === "seed")) {
         m.teamA = a; m.teamB = b; m.maps = []; m.winner = null; m.done = false; delete m.forfeit;
+        // Predictions and Discord posts were about the old pairing.
+        delete m.votes; delete m.predictedAt; delete m.remindedAt; delete m.dayPostedAt;
       }
     }
     resolveMatch(m);
@@ -691,9 +714,11 @@ function syncDoubleElim(t, groups) {
 function syncFinal(s, t) {
   const table = (g) => {
     const ms = t.matches[g.id] || [];
-    const done = ms.length > 0 && ms.every((m) => m.done);
+    const open = ms.filter((m) => m.tiebreak && !m.done);
+    // Double elimination can seed around an open tiebreaker; the other shapes wait.
+    const done = ms.length > 0 && ms.every((m) => m.done || (m.tiebreak && t.playoff === "de"));
     const rows = computeStandings(g.teamIds, ms, t.overrides);
-    return { done, rows };
+    return { done, rows, waiting: new Set(open.flatMap((m) => [m.teamA, m.teamB])) };
   };
   const groups = t.groups.map(table);
   const allGroupsDone = groups.length > 0 && groups.every((g) => g.done);
@@ -1358,6 +1383,22 @@ function TMatchRow({ match, locator, teamOf, isAdmin, onSetMap, onSetBo, onSetTi
     A={{ onSetMap, onSetBo, onSetTime, onVote, onForfeit }} />;
 }
 
+// Host, under a group's matches: add a tiebreaker between two teams level on
+// points, or take back one that hasn't been played.
+function TiebreakHost({ t, g, teamOf, actions }) {
+  const pairs = tiedPairs(t, g), open = (t.matches?.[g.id] || []).filter((m) => m.tiebreak && !m.done);
+  if (!pairs.length && !open.length) return null;
+  const vs = (x, y) => `${teamOf(x)?.name || "?"} vs ${teamOf(y)?.name || "?"}`;
+  const btn = shellBtn("ghost", { padding: "7px 12px", fontSize: 11 });
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 }}>
+      {pairs.length > 0 && <span style={{ fontFamily: READ_FONT, fontSize: 12.5, color: "rgba(214,226,255,0.7)" }}>Level on points. Add a tiebreaker:</span>}
+      {pairs.map(([x, y]) => <button key={x + y} onClick={() => actions.tAddTiebreak(g.id, x, y)} style={btn}>{vs(x, y)}</button>)}
+      {open.map((m) => <button key={m.id} onClick={() => actions.tRemoveTiebreak(g.id, m.id)} style={btn}>Remove tiebreaker {vs(m.teamA, m.teamB)}</button>)}
+    </div>
+  );
+}
+
 // Host control on the final's panel: Bo1 / Bo3 / Bo5. Read-only once played.
 function FinalBoPicker({ t, onPick }) {
   const cur = t.final?.bo ? Number(t.final.bo) : finalBoOf(t);
@@ -1582,7 +1623,10 @@ function TStandings({ teamIds, matches, overrides, teamOf, advance = 1, hue = "#
                 <td className="py-3 px-2.5">
                   <span className="flex items-center gap-2.5">
                     <TeamMono name={tm?.name} hue={tm?.hue} size={20} />
+                    <span className="flex flex-col items-start gap-1 min-w-0">
                     <span className="font-bold uppercase truncate" style={{ color: tm?.hue, fontSize: 18 }}>{tm?.name}{r._ov && <span title="manually adjusted" style={{ color: "#ffb020" }}> *</span>}</span>
+                    {r.tb && <span title="Level on points; placed higher by winning the tiebreaker" style={{ flexShrink: 0, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.04em", color: "#f5c453", border: "1px solid rgba(245,196,83,0.4)", padding: "1px 6px", whiteSpace: "nowrap" }}>Won tiebreaker</span>}
+                    </span>
                   </span>
                 </td>
                 <td className="text-center py-3 px-2.5" style={{ color: "rgba(236,243,255,0.7)", fontFamily: "'IBM Plex Mono',monospace", fontSize: 16 }}>{r.played}</td>
@@ -2089,9 +2133,9 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
       {/* GROUP STAGE */}
       {t.format === "group" && (
         <>
-          <div className="grid lg:grid-cols-2 gap-6 mb-8">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
             {t.groups.map((g) => (
-              <div key={g.id} className="flex flex-col gap-4">
+              <div key={g.id} className="flex flex-col gap-4 min-w-0">
                 <TPanel title={`${g.name} · Standings`}>
                   <TStandings teamIds={g.teamIds} matches={t.matches[g.id] || []} overrides={t.overrides} teamOf={teamOf} advance={t.playoff === "de" && t.groups.length === 2 ? 3 : (t.playoff === "semis" && t.groups.length === 2) || (t.groups.length > 2 && t.advance === 2) ? 2 : 1} />
                 </TPanel>
@@ -2101,8 +2145,9 @@ function TournamentView({ state, isAdmin, teamOf, actions }) {
                     {(t.matches[g.id] || []).map((m, i) => ({ m, i, at: Date.parse(m.scheduledAt || "") }))
                       .sort((a, b) => (isNaN(a.at) ? Infinity : a.at) - (isNaN(b.at) ? Infinity : b.at) || a.i - b.i)
                       .map(({ m }, mi) => (
-                      <TMatchRow key={m.id} match={m} locator={{ kind: "group", groupId: g.id, matchId: m.id }} teamOf={teamOf} isAdmin={isAdmin} stage={`${g.name} · Match ${mi + 1}`} {...A} />
+                      <TMatchRow key={m.id} match={m} locator={{ kind: "group", groupId: g.id, matchId: m.id }} teamOf={teamOf} isAdmin={isAdmin} stage={m.tiebreak ? `${g.name} · Tiebreaker` : `${g.name} · Match ${mi + 1}`} {...A} />
                     ))}
+                    {isAdmin && actions.tAddTiebreak && <TiebreakHost t={t} g={g} teamOf={teamOf} actions={actions} />}
                   </div>
                 </TPanel>
               </div>
@@ -6014,7 +6059,7 @@ function DraftApp({ auth, browse, chrome, initialView }) {
     const prev = s.tournament;
     const carry = {};
     flattenMatches(prev).forEach((m) => {
-      if (!m.teamA || !m.teamB) return;
+      if (!m.teamA || !m.teamB || m.tiebreak) return;
       const played = m.done || (m.maps || []).some((x) => x && (x.a != null || x.b != null));
       if (played || m.scheduledAt || (m.votes && Object.keys(m.votes).length)) carry[pairKey(m.teamA, m.teamB)] = m;
     });
@@ -6151,6 +6196,25 @@ function DraftApp({ auth, browse, chrome, initialView }) {
     if (t.format === "single") propagateElim(t);
     if (t.format === "group") syncFinal(s, t);
     syncLeagueFinal(s, t);
+    return s;
+  }, true, true);
+
+  // A tiebreaker lives with the group's matches, so scores, stats, predictions
+  // and the bot treat it like any other fixture.
+  const tAddTiebreak = (groupId, a, b) => mutate((s) => {
+    const t = s.tournament, g = t?.groups?.find((x) => x.id === groupId);
+    if (!g || !t.locked || !tiedPairs(t, g).some((p) => p.includes(a) && p.includes(b))) return null;
+    t.matches[groupId].push({ id: tuid(), tiebreak: true, teamA: a, teamB: b, bo: 1, maps: [], done: false, winner: null });
+    syncFinal(s, t);
+    const nm = (id) => s.teams.find((x) => x.id === id)?.name || "?";
+    s.log.unshift(`${g.name} tiebreaker added: ${nm(a)} vs ${nm(b)}`); s.log = s.log.slice(0, 8);
+    return s;
+  }, true, true);
+  const tRemoveTiebreak = (groupId, matchId) => mutate((s) => {
+    const t = s.tournament, ms = t?.matches?.[groupId];
+    if (!ms?.some((m) => m.id === matchId && m.tiebreak && !m.done)) return null;
+    t.matches[groupId] = ms.filter((m) => m.id !== matchId);
+    syncFinal(s, t);
     return s;
   }, true, true);
 
@@ -7772,7 +7836,7 @@ function DraftApp({ auth, browse, chrome, initialView }) {
       state={state}
       isAdmin={isAdmin}
       teamOf={teamOf}
-      actions={{ tCreate, tClear, armTClear, tClearArmed, tAssign, tSetSlot, tSetSlotCount, tLock, tSetMap, tSetBo, tSetTime, tSetSlotTime, tVote, tOverride, tSwitchFormat, tSetFinalTeam, tResetFinal, tSetPlayoff, tSetAdvance, tSetFinalBo, tSetForfeit }}
+      actions={{ tCreate, tClear, armTClear, tClearArmed, tAssign, tSetSlot, tSetSlotCount, tLock, tSetMap, tSetBo, tSetTime, tSetSlotTime, tVote, tOverride, tSwitchFormat, tSetFinalTeam, tResetFinal, tSetPlayoff, tSetAdvance, tSetFinalBo, tSetForfeit, tAddTiebreak, tRemoveTiebreak }}
     />
   );
 
