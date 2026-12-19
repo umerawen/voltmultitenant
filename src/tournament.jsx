@@ -3892,6 +3892,69 @@ function TitleChip({ n, big = false }) {
   );
 }
 
+// "Best players": one score per match, averaged. Every match is scaled to the
+// same number of kills, so a quick stomp isn't worth less than a long brawl:
+//   (kills + assists/2 - deaths/2) x 80 / the match's total kills, +5 for a win.
+// 80 is about this league's average match. It's fixed, not recalculated, so old
+// scores don't move when a new match is reported. The formula is printed on the
+// Leaderboard page (BestFormula): change them together.
+const BEST_PAR = 80, BEST_WIN = 5;
+// match_results rows -> { userId: { n, sum } } over the games each one played.
+function bestScores(mrs) {
+  const games = {};
+  for (const r of mrs || []) {
+    const sp = r.stat_payload || {};
+    const k = Number(sp.k || 0), d = Number(sp.d || 0), a = Number(sp.a || 0);
+    const g = (games[`${r.event_id}|${r.match_label}`] ||= { teams: {}, lines: [] });
+    const t = (g.teams[sp.teamId || sp.team || String(r.team_won)] ||= { k: 0, d: 0 });
+    t.k += k; t.d += d;
+    if (r.user_id && (k || d || a)) g.lines.push({ id: r.user_id, k, d, a, won: r.team_won });
+  }
+  const out = {};
+  for (const g of Object.values(games)) {
+    const [x, y] = Object.values(g.teams);
+    // A stand-in's line may be missing, so a team's kills are whichever is
+    // higher: what it has saved, or the deaths saved for the other side.
+    const total = Math.max(x?.k || 0, y?.d || 0) + Math.max(y?.k || 0, x?.d || 0);
+    const scale = total > 0 ? BEST_PAR / total : 1;
+    for (const l of g.lines) {
+      const o = (out[l.id] ||= { n: 0, sum: 0 });
+      o.n++; o.sum += (l.k + l.a / 2 - l.d / 2) * scale + (l.won ? BEST_WIN : 0);
+    }
+  }
+  return out;
+}
+const bestAvg = (b) => (b?.n ? Math.round((b.sum / b.n) * 10) / 10 : 0);
+
+// The formula in plain words, with a worked example, on the Best players tab.
+function BestFormula() {
+  const part = (v, label, col) => (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+      <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: 17, lineHeight: 1, color: col, whiteSpace: "nowrap" }}>{v}</span>
+      <span style={{ fontSize: 12, lineHeight: 1.2, color: "rgba(200,215,255,0.6)", whiteSpace: "nowrap" }}>{label}</span>
+    </span>
+  );
+  const op = (c) => <span aria-hidden style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: 17, lineHeight: 1, color: "rgba(200,215,255,0.45)" }}>{c}</span>;
+  return (
+    <div className="volt-best-formula" style={{ ...PANEL("rgba(0,229,255,0.28)", "18px 20px"), clipPath: SHELL_NOTCH(12), marginBottom: 18, fontFamily: READ_FONT }}>
+      <h2 style={{ margin: 0, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 19, letterSpacing: "0.02em", color: "#ecf3ff" }}>How the score works</h2>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "12px 14px", margin: "14px 0 16px" }}>
+        {op("(")}{part("Kills", "full value", "#00e5ff")}{op("+")}
+        {part("Assists ÷ 2", "half value", "#00e5ff")}{op("−")}
+        {part("Deaths ÷ 2", "half value off", "#ff8f9a")}{op(")")}{op("×")}
+        {part(`${BEST_PAR} ÷ match kills`, "makes every match equal", "#f5c453")}{op("+")}
+        {part(String(BEST_WIN), "if you won", "#7ce7a8")}
+      </div>
+      <ul style={{ margin: 0, paddingLeft: 18, listStyle: "disc", display: "grid", gap: 6, fontSize: 14, lineHeight: 1.5, color: "rgba(220,230,255,0.78)", maxWidth: 760 }}>
+        <li>Work out kills, assists and deaths first, then multiply, then add the win bonus.</li>
+        <li>Every match is scaled to {BEST_PAR} total kills (both teams together), about our average. A fast stomp counts the same as a long game.</li>
+        <li>Your rank is your average score over the matches you played.</li>
+        <li>Example: 11 kills, 1 death and 10 assists in a win with 39 total kills. 11 + 5 − 0.5 = 15.5, × 80 ÷ 39 = 31.8, + 5 for the win = <b style={{ color: "#ecf3ff" }}>36.8</b>.</li>
+      </ul>
+    </div>
+  );
+}
+
 function LbPodium({ rows, metric, board }) {
   if (!rows.length) return null;
   // The team each player is on in this tournament: bought onto it, or its captain.
@@ -3915,7 +3978,7 @@ function LbPodium({ rows, metric, board }) {
       alignItems: "end", marginBottom: 18 }}>
       {order.map((idx, k) => {
         const r = rows[idx]; const c = MED[idx]; const first = idx === 0;
-        const val = metric === "perf" ? r.avgPerf : metric === "assists" ? r.avgA : r.pts;
+        const val = metric === "perf" ? r.avgPerf : metric === "assists" ? r.avgA : r.best;
         const team = teamOf(r.id);
         return (
           <div key={r.id || idx} className="volt-pod" style={{ ...PANEL(`${c}66`, first ? "26px 22px 22px" : "20px 20px 18px"),
@@ -3949,8 +4012,8 @@ function LbPodium({ rows, metric, board }) {
             )}
             <div className="volt-pod-val" style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: first ? 44 : 34, lineHeight: 1,
               color: c, marginTop: 14, textShadow: `0 0 24px ${c}55` }}>
-              <CountUp to={val} dur={1000} delay={k * 90} format={(v) => (metric === "pts" ? String(Math.round(v)) : (Math.round(v * 10) / 10).toFixed(1))} />
-              <span style={{ fontSize: 12, color: "rgba(200,215,255,0.45)", marginLeft: 6 }}>{metric === "perf" ? "K/G" : metric === "assists" ? "A/G" : "PTS"}</span>
+              <CountUp to={val} dur={1000} delay={k * 90} format={(v) => (Math.round(v * 10) / 10).toFixed(1)} />
+              <span style={{ fontSize: 12, color: "rgba(200,215,255,0.45)", marginLeft: 6 }}>{metric === "perf" ? "K/G" : metric === "assists" ? "A/G" : "SCORE"}</span>
             </div>
             {/* Match reports record kills and assists, not deaths, so no D or K/D. */}
             <div className="volt-pod-strip" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", maxWidth: first ? 380 : 340,
@@ -3960,7 +4023,7 @@ function LbPodium({ rows, metric, board }) {
               {statCell("Kills", r.k, "#ecf3ff", first)}
               {statCell("Deaths", r.d, "#ff8f9a", first)}
               {statCell("Assists", r.as, "#ecf3ff", first)}
-              {statCell("Points", r.pts, "#00e5ff", first)}
+              {metric === "best" ? statCell("K/G", r.avgPerf, "#00e5ff", first) : statCell("Score", r.best.toFixed(1), "#00e5ff", first)}
             </div>
           </div>
         );
@@ -4100,23 +4163,19 @@ function DraftValuePanel({ board, eventId }) {
 const VALUE_COLS = "34px minmax(0,1fr) 74px 56px 58px";
 
 function Leaderboard({ isAdmin, board, eventId }) {
-  // Two honest answers to "who's best".
-  //
-  // Average performance score is output per game — it doesn't care whether
-  // you won or how many you played. Points reward turning up and winning: 50 a
-  // win, plus performance ÷4 and kills. Someone can lead one and not the other,
-  // and that gap is interesting rather than a bug, so both are one tap away.
-  // A third view, "value": every drafted player's price rank against their GPM
+  // "best" is the main ranking: kills, assists and deaths on an equal footing
+  // whatever the length of the match (see bestScores). Top kills and Supports
+  // are the raw per-game numbers, one tap away.
+  // A last view, "value": every drafted player's price rank against their GPM
   // rank in this tournament, the same sum as the Steal of the draft panel.
-  const [sortBy, setSortBy] = useState("perf");
+  const [sortBy, setSortBy] = useState("best");
   const [rows, setRows] = useState(null);
   const evPerf = useEventPerf(eventId);
   const valueList = draftedWithPerf(board, evPerf);
   const valueRows = valueList.length >= DRAFT_VALUE_MIN
     ? draftValue(valueList).sort((x, y) => y.gap - x.gap || x.price - y.price || y.perf - x.perf)
     : [];
-  // Ties fall back to the other metric, so an equal score is settled by the
-  // better season and vice versa — never by whatever order the rows arrived in.
+  // Ties are always settled by something, never by the order rows arrived in.
   // Dota: kills a game, or assists a game on the Support board. Fewer deaths
   // a game breaks a tie, then points.
   const sorted = [...(rows || [])].sort((x, y) =>
@@ -4124,8 +4183,8 @@ function Leaderboard({ isAdmin, board, eventId }) {
       ? y.avgPerf - x.avgPerf || x.avgD - y.avgD || y.pts - x.pts || y.m - x.m
       : sortBy === "assists"
       ? y.avgA - x.avgA || x.avgD - y.avgD || y.pts - x.pts || y.m - x.m
-      : y.pts - x.pts || y.avgPerf - x.avgPerf || y.m - x.m);
-  const pick = (r) => (sortBy === "perf" ? r.avgPerf : sortBy === "assists" ? r.avgA : r.pts);
+      : y.best - x.best || x.avgD - y.avgD || y.m - x.m);
+  const pick = (r) => (sortBy === "perf" ? r.avgPerf : sortBy === "assists" ? r.avgA : r.best);
   useEffect(() => {
     let alive = true;
     async function load() {
@@ -4133,7 +4192,7 @@ function Leaderboard({ isAdmin, board, eventId }) {
       if (!HAS_SUPABASE || !window.__VOLT.communityId) { if (alive) setRows([]); return; }
       try {
         const { data: mrs } = await __sb.from("match_results")
-          .select("user_id, points_computed, team_won, stat_payload")
+          .select("event_id, match_label, user_id, points_computed, team_won, stat_payload")
           .eq("community_id", window.__VOLT.communityId);
         const { data: us } = await __sb.from("users").select("id, display_name, weekends_won").eq("community_id", window.__VOLT.communityId);
         const { data: pp } = await __sb.from("player_profiles").select("user_id, rank, rank_div, role").eq("community_id", window.__VOLT.communityId);
@@ -4158,11 +4217,12 @@ function Leaderboard({ isAdmin, board, eventId }) {
           a.m++; if (r.team_won) a.w++;
           a.k += Number(sp.k || 0); a.d += Number(sp.d || 0); a.as += Number(sp.a || 0); a.perfSum += perfOf(sp);
         });
+        const best = bestScores(mrs);
         // Unsorted here — the view sorts, so switching between the two rankings
         // is instant instead of a refetch.
         setRows(Object.values(agg)
           .filter(a => a.m > 0)                     // nobody ranks off zero appearances
-          .map(a => ({ ...a, pts: Math.round(a.pts), avgPerf: Math.round((a.perfSum / a.m) * 10) / 10,
+          .map(a => ({ ...a, best: bestAvg(best[a.id]), pts: Math.round(a.pts), avgPerf: Math.round((a.perfSum / a.m) * 10) / 10,
             avgA: Math.round((a.as / a.m) * 10) / 10, avgD: Math.round((a.d / a.m) * 10) / 10 })));
       } catch (e) { console.error("leaderboard", e); if (alive) setRows([]); }
     }
@@ -4188,11 +4248,11 @@ function Leaderboard({ isAdmin, board, eventId }) {
           ? "The support board: ranked by assists a game. Fewer deaths breaks a tie."
           : sortBy === "value"
           ? "Drafted players, ranked by how their kills a game compare with their auction price. +5 means playing five places better than they were paid for."
-          : "Ranked by season points: +50 a win, plus kills and half your assists."}
+          : "The fairest ranking: kills, assists, deaths and wins, with short and long matches counted equally."}
         {isAdmin ? " Record results via ▦ Report match during the matches phase." : ""}
       </p>
-      <div className="flex gap-2">
-        {[["perf", "Top kills"], ["assists", "Supports"], ["pts", "Top points"], ["value", "Price vs kills"]].map(([k, label]) => (
+      <div className="flex flex-wrap gap-2">
+        {[["best", "Best players"], ["perf", "Top kills"], ["assists", "Supports"], ["value", "Price vs kills"]].map(([k, label]) => (
           <button key={k} onClick={() => setSortBy(k)}
             className="text-xs uppercase tracking-widest px-4 py-2"
             style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
@@ -4208,6 +4268,7 @@ function Leaderboard({ isAdmin, board, eventId }) {
       </div>
 
       <style>{DASH_CSS + SWEEP_CSS}</style>
+      {sortBy === "best" && <BestFormula />}
       {sortBy !== "value" && rows === null && <div style={{ ...PANEL(null, "20px 22px") }}><Skeleton rows={6} /></div>}
       {sortBy !== "value" && rows && rows.length === 0 && (
         <div style={{ ...PANEL(null, "30px 22px") }}>
@@ -4253,7 +4314,7 @@ function Leaderboard({ isAdmin, board, eventId }) {
       {sortBy !== "value" && rows && rows.length > 0 && (
         <div>
           <div className="grid items-center px-4 py-2 text-[11px] uppercase tracking-[0.16em] volt-lb-head" style={{ gridTemplateColumns: "44px 1fr 76px 56px 56px 56px 70px 84px", color: "rgba(200,215,255,0.45)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700 }}>
-            <span>#</span><span>Player</span><span className="text-right">Games</span><span className="text-right">K</span><span className="text-right">D</span><span className="text-right">A</span><span className="text-right">Points</span><span className="text-right">{sortBy === "assists" ? "A/G" : "K/G"}</span>
+            <span>#</span><span>Player</span><span className="text-right">Games</span><span className="text-right">K</span><span className="text-right">D</span><span className="text-right">A</span><span className="text-right">{sortBy === "assists" ? "A/G" : "K/G"}</span><span className="text-right">Score</span>
           </div>
           <div className="grid gap-1.5">
             {sorted.map((r, i) => {
@@ -4280,13 +4341,13 @@ function Leaderboard({ isAdmin, board, eventId }) {
                   <span className="text-right" style={{ fontFamily: "'IBM Plex Mono',monospace", color: "#ff8f9a" }}>{r.d}</span>
                   <span className="text-right" style={{ fontFamily: "'IBM Plex Mono',monospace", color: "rgba(236,243,255,0.75)" }}>{r.as}</span>
                   <span className="text-right" style={{ fontFamily: "'IBM Plex Mono',monospace",
-                    fontWeight: sortBy === "pts" ? 700 : 400,
-                    fontSize: sortBy === "pts" ? 15 : 13,
-                    color: sortBy === "pts" ? (i === 0 ? "#f5c453" : "#00e5ff") : "rgba(200,215,255,0.5)" }}>{r.pts}</span>
+                    fontWeight: sortBy !== "best" ? 700 : 400,
+                    fontSize: sortBy !== "best" ? 15 : 13,
+                    color: sortBy !== "best" ? (i === 0 ? "#f5c453" : "#00e5ff") : "rgba(200,215,255,0.5)" }}>{sortBy === "assists" ? r.avgA : r.avgPerf}</span>
                   <span className="text-right" style={{ fontFamily: "'IBM Plex Mono',monospace",
-                    fontWeight: sortBy !== "pts" ? 700 : 400,
-                    fontSize: sortBy !== "pts" ? 15 : 13,
-                    color: sortBy !== "pts" ? (i === 0 ? "#f5c453" : "#00e5ff") : "rgba(200,215,255,0.5)" }}>{sortBy === "assists" ? r.avgA : r.avgPerf}</span>
+                    fontWeight: sortBy === "best" ? 700 : 400,
+                    fontSize: sortBy === "best" ? 15 : 13,
+                    color: sortBy === "best" ? (i === 0 ? "#f5c453" : "#00e5ff") : "rgba(200,215,255,0.5)" }}>{r.best.toFixed(1)}</span>
                 </div>
               );
             })}
@@ -8924,7 +8985,7 @@ function ResultsGlance({ state }) {
   );
 }
 
-// Top players by average combat score, matching the Leaderboard page's default
+// Top players by the Best players score, matching the Leaderboard page's default
 // ranking so the summary and the full table can never disagree. If you're not
 // in the top six, your own row is pinned underneath — otherwise the cell only
 // means something to six people.
@@ -8936,7 +8997,7 @@ function LeaderGlance({ viewerId, onOpen }) {
       try {
         const cid = window.__VOLT.communityId;
         const { data: mrs } = await __sb.from("match_results")
-          .select("user_id, stat_payload").eq("community_id", cid);
+          .select("event_id, match_label, user_id, team_won, stat_payload").eq("community_id", cid);
         const ids = [...new Set((mrs || []).map((r) => r.user_id))];
         if (!ids.length) { if (ok) setRows([]); return; }
         const [{ data: us }, { data: pp }] = await Promise.all([
@@ -8945,19 +9006,9 @@ function LeaderGlance({ viewerId, onOpen }) {
         ]);
         const name = Object.fromEntries((us || []).map((u) => [u.id, u.display_name]));
         const prof = Object.fromEntries((pp || []).map((p) => [p.user_id, p]));
-        // A row of all zeros is someone rostered who didn't play; averaging it
-        // in halves their score.
-        const agg = {};
-        for (const r of mrs || []) {
-          const sp = r.stat_payload || {};
-          const played = perfOf(sp) > 0 || Number(sp.k || 0) > 0
-                      || Number(sp.a || 0) > 0 || Number(sp.d || 0) > 0;
-          if (!played) continue;
-          const a = (agg[r.user_id] ||= { sum: 0, n: 0 });
-          a.sum += perfOf(sp); a.n++;
-        }
+        const agg = bestScores(mrs);
         const out = Object.entries(agg)
-          .map(([id, a]) => ({ id, name: name[id] || "Player", perf: Math.round((a.sum / a.n) * 10) / 10, n: a.n,
+          .map(([id, a]) => ({ id, name: name[id] || "Player", perf: bestAvg(a), n: a.n,
             rank: prof[id]?.rank, div: prof[id]?.rank_div }))
           .sort((x, y) => y.perf - x.perf || y.n - x.n);
         if (ok) setRows(out);
@@ -9008,9 +9059,9 @@ function LeaderGlance({ viewerId, onOpen }) {
               <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700,
                 fontSize: lead ? 19 : 13, lineHeight: 1,
                 color: lead ? "#f5c453" : "#00e5ff" }}>
-                {lead ? <CountUp to={r.perf} /> : r.perf}
+                {lead ? <CountUp to={r.perf} format={(v) => (Math.round(v * 10) / 10).toFixed(1)} /> : r.perf.toFixed(1)}
               </span>
-              <span style={{ fontSize: 8, letterSpacing: "0.16em", color: "rgba(200,215,255,0.28)" }}>K/G</span>
+              <span style={{ fontSize: 8, letterSpacing: "0.16em", color: "rgba(200,215,255,0.28)" }}>SCORE</span>
             </div>
           </div>
         );
