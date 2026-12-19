@@ -10537,40 +10537,38 @@ const profileMissing = (p) => {
 // then substring, then a loose character-overlap score. Anything below the
 // threshold returns null and the host picks manually — a wrong auto-match writes
 // someone else's stats, which is worse than asking.
-function matchScoreboardName(raw, players) {
-  const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const q = norm(raw);
-  if (!q) return null;
-  // A player gets two keys: their in-game name and their league display name.
-  // Those are different identities — display_name is what captains call you,
-  // ign is what Valorant prints on the scoreboard — and matching on only one of
-  // them silently hands someone else's stats to the wrong player.
-  const cand = [];
-  for (const p of players) {
-    for (const k of [p.ign, p.name]) {
-      const n = norm(k);
-      // Skip names that normalise away entirely — non-Latin scripts leave
-      // nothing to compare, and an empty key would match everything.
-      if (n && !cand.some((c) => c.p === p && c.n === n)) cand.push({ p, n });
-    }
-  }
-  if (!cand.length) return null;
-  const exact = cand.find((c) => c.n === q);
-  if (exact) return exact.p;
-  const pre = cand.find((c) => c.n.startsWith(q) || q.startsWith(c.n));
-  if (pre) return pre.p;
-  const sub = cand.find((c) => c.n.includes(q) || q.includes(c.n));
-  if (sub) return sub.p;
-  // Loose fallback: share of the shorter string's characters in order.
-  let best = null, bestScore = 0;
-  for (const c of cand) {
-    const [a, b] = c.n.length < q.length ? [c.n, q] : [q, c.n];
+// Returns one player (or null) per name, in order. Every player is known by
+// their league name, their in-game name and any Steam name a host has matched
+// to them before (`aka`). Exact names are settled for the whole list first, so a
+// looser match can never take a player whose own name is further down. Anything
+// short or ambiguous is left for the host: a wrong guess hands one player's
+// stats to another and looks fine on screen.
+function matchScoreboardNames(names, players) {
+  const raw = (x) => String(x || "").trim().toLowerCase();
+  const norm = (x) => raw(x).normalize("NFD").replace(/[^a-z0-9]/g, "");
+  const keys = players.map((p) => ({ p, k: [p.name, p.ign, ...(p.aka || [])].filter(Boolean) }));
+  const out = names.map(() => null), used = new Set();
+  const same = (q, k) => raw(q) === raw(k) || (!!norm(q) && norm(q) === norm(k));
+  const part = (q, k) => {
+    const [a, b] = [norm(q), norm(k)].sort((x, y) => x.length - y.length);
+    return (a.length >= 3 && b.startsWith(a)) || (a.length >= 4 && b.includes(a));
+  };
+  // Nearly the same length, with every letter of the shorter one in order.
+  const near = (q, k) => {
+    const [a, b] = [norm(q), norm(k)].sort((x, y) => x.length - y.length);
+    if (a.length < 5 || a.length / b.length < 0.75) return false;
     let i = 0;
-    for (const ch of b) if (i < a.length && a[i] === ch) i++;
-    const score = i / a.length;
-    if (score > bestScore) { bestScore = score; best = c.p; }
+    for (const ch of b) if (a[i] === ch) i++;
+    return i === a.length;
+  };
+  for (const test of [same, part, near]) {
+    names.forEach((q, i) => {
+      if (out[i] || !raw(q)) return;
+      const hit = keys.filter(({ p, k }) => !used.has(p.id) && k.some((x) => test(q, x)));
+      if (hit.length === 1) { out[i] = hit[0].p; used.add(hit[0].p.id); }
+    });
   }
-  return bestScore >= 0.75 ? best : null;
+  return out;
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -10645,7 +10643,6 @@ function MatchReport({ ev, onDone, prefill }) {
   const [shotBusy, setShotBusy] = useState(false);
   const [shotErr, setShotErr] = useState("");
   const [shot, setShot] = useState(null);   // [{ srcName, playerId|null, perf, kills, assists }]
-  const [shotUnit, setShotUnit] = useState("ps");   // what the last screenshot showed: "ps" or "acs"
   const fileRef = useRef(null);
 
   const panel = { position: "relative", background: "linear-gradient(160deg,rgba(20,26,42,0.85),rgba(10,13,22,0.85))", border: "1px solid rgba(61,123,255,0.28)", clipPath: SHELL_NOTCH(16), padding: "22px 24px", textAlign: "left" };
@@ -10748,7 +10745,8 @@ function MatchReport({ ev, onDone, prefill }) {
     const ls = {};
     rows.forEach(r => {
       const sp = r.stat_payload || {};
-      ls[r.user_id] = { k: String(sp.k ?? ""), a: String(sp.a ?? ""), d: String(sp.d ?? "") };
+      const { name, team, teamId, k, d, a, ps, acs, scoreA, scoreB, ...x } = sp;   // x: hero, XPM… kept on re-save
+      ls[r.user_id] = { k: String(k ?? ""), a: String(a ?? ""), d: String(d ?? ""), x };
     });
     setLines(ls);
     // Anyone in the saved match who isn't on the current roster is a sub.
@@ -10780,45 +10778,15 @@ function MatchReport({ ev, onDone, prefill }) {
   const setLine = (uid, k, v) => setLines(ls => ({ ...ls, [uid]: { ...line(uid), [k]: v.replace(/[^0-9]/g, "") } }));
   const ptsFor = (uid, won) => matchPoints({ won, kills: line(uid).k, assists: line(uid).a });
 
-  async function readScreenshot(file) {
-    if (!file) return;
-    setShotBusy(true); setShotErr(""); setShot(null);
-    try {
-      const { base64, mimeType } = await downscaleImage(file);
-      // Signed-in members only: the reader spends the league's Gemini quota.
-      const { data: sess } = await __sb.auth.getSession();
-      const jwt = sess?.session?.access_token;
-      if (!jwt) throw new Error("Session expired — sign in again.");
-      const r = await fetch(apiUrl("/api/read-scoreboard"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ image: base64, mimeType }),
-      });
-      const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || `Reader returned ${r.status}.`);
-      const pool = [
-        ...(teamOf(tA)?.players || []), ...extras.A,
-        ...(teamOf(tB)?.players || []), ...extras.B,
-      ];
-      if (!pool.length) throw new Error("Pick the two teams first, then read the screenshot.");
-      const used = new Set();
-      const mapped = (body.rows || []).map((row) => {
-        // One screenshot row per player — don't let a loose match claim a slot
-        // an earlier, better match already took.
-        const avail = pool.filter((p) => !used.has(p.id));
-        const m = matchScoreboardName(row.name, avail);
-        if (m) used.add(m.id);
-        // `perf` from the current reader; `acs` from a reader deployed before the switch.
-        return { srcName: row.name, playerId: m ? m.id : null, perf: row.perf ?? row.acs, kills: row.kills, assists: row.assists };
-      });
-      setShotUnit(body.kind === "acs" ? "acs" : "ps");
-      setShot(mapped);
-    } catch (e) {
-      setShotErr(e.message || "Couldn't read that screenshot.");
-    }
-    setShotBusy(false);
-    if (fileRef.current) fileRef.current.value = "";   // let the same file be re-picked
-  }
+  // A player with every name they might appear under on a scoreboard.
+  const scoreboardPool = () => {
+    const aka = {};
+    saved.forEach(([, rows]) => rows.forEach((r) => { if (r.user_id && r.stat_payload?.sn) (aka[r.user_id] = aka[r.user_id] || new Set()).add(r.stat_payload.sn); }));
+    return [
+      ...(teamOf(tA)?.players || []), ...extras.A,
+      ...(teamOf(tB)?.players || []), ...extras.B,
+    ].map((p) => ({ ...p, ign: allRegs.find((r) => r.userId === p.id)?.ign || null, aka: [...(aka[p.id] || [])] }));
+  };
 
   // Dota: a match's stats from OpenDota by match ID, into the same review
   // list the screenshot reader filled. Players are matched by the Steam ID or
@@ -10830,10 +10798,7 @@ function MatchReport({ ev, onDone, prefill }) {
     if (!id) { setShotErr("Paste the match ID first."); return; }
     setShotBusy(true); setShotErr(""); setShot(null); setImportNote("");
     try {
-      const pool = [
-        ...(teamOf(tA)?.players || []), ...extras.A,
-        ...(teamOf(tB)?.players || []), ...extras.B,
-      ];
+      const pool = scoreboardPool();
       if (!tA || !tB || !pool.length) throw new Error("Pick the two teams first, then import the match.");
       const r = await fetch(`https://api.opendota.com/api/matches/${id}`);
       const m = r.ok ? await r.json().catch(() => null) : null;
@@ -10855,25 +10820,26 @@ function MatchReport({ ev, onDone, prefill }) {
       const byAcc = {};
       (profs || []).forEach((p) => { const a = dotaAccountId(p.steam_id, p.tracker_url); if (a) byAcc[a] = p.user_id; });
       const used = new Set();
-      const rows = m.players.map((pl) => {
+      // Accounts first, for everyone; names only for whoever is left.
+      const pids = m.players.map((pl) => {
         const acc = pl.account_id && pl.account_id !== 4294967295 ? String(pl.account_id) : null;
-        let pid = acc && byAcc[acc] && !used.has(byAcc[acc]) ? byAcc[acc] : null;
-        if (!pid && pl.personaname) {
-          const mm = matchScoreboardName(pl.personaname, pool.filter((p) => !used.has(p.id)));
-          if (mm) pid = mm.id;
-        }
+        const pid = acc && byAcc[acc] && !used.has(byAcc[acc]) ? byAcc[acc] : null;
         if (pid) used.add(pid);
+        return pid;
+      });
+      const byName = matchScoreboardNames(m.players.map((pl, i) => (pids[i] ? "" : pl.personaname)), pool.filter((p) => !used.has(p.id)));
+      const rows = m.players.map((pl, i) => {
+        const pid = pids[i] || byName[i]?.id || null;
         const hero = heroes[pl.hero_id] || `Hero ${pl.hero_id}`;
         const radiant = pl.isRadiant != null ? !!pl.isRadiant : pl.player_slot < 128;
         return { srcName: `${pl.personaname || "Anonymous"} · ${hero} · ${radiant ? "Radiant" : "Dire"}`,
           playerId: pid, kills: pl.kills ?? 0, deaths: pl.deaths ?? 0, assists: pl.assists ?? 0, first: radiant,
           // Kept on the saved row for match pages and Discord; not scored.
-          extra: { hero, xpm: pl.xp_per_min ?? null, lh: pl.last_hits ?? null, nw: pl.net_worth ?? pl.total_gold ?? null,
+          extra: { ...(pl.personaname ? { sn: pl.personaname } : {}), hero, xpm: pl.xp_per_min ?? null, lh: pl.last_hits ?? null, nw: pl.net_worth ?? pl.total_gold ?? null,
             hd: pl.hero_damage ?? null, matchId: String(m.match_id || id), dur: m.duration ?? null } };
       });
       // Which board team played Radiant: whichever way most matched players say.
       decideWinner(rows, m.radiant_win == null ? null : !!m.radiant_win, (rw) => `as ${rw ? "Radiant" : "Dire"}`);
-      setShotUnit("ps");
       setShot(rows);
     } catch (e) {
       setShotErr(e.message || "Couldn't import that match.");
@@ -10911,10 +10877,7 @@ function MatchReport({ ev, onDone, prefill }) {
     if (!file) return;
     setShotBusy(true); setShotErr(""); setShot(null); setImportNote("");
     try {
-      const pool = [
-        ...(teamOf(tA)?.players || []), ...extras.A,
-        ...(teamOf(tB)?.players || []), ...extras.B,
-      ];
+      const pool = scoreboardPool();
       if (!tA || !tB || !pool.length) throw new Error("Pick the two teams first, then add the screenshot.");
       const { base64, mimeType } = await downscaleImage(file, 2000);
       const { data: sess } = await __sb.auth.getSession();
@@ -10927,18 +10890,17 @@ function MatchReport({ ev, onDone, prefill }) {
       });
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `Reader returned ${r.status}.`);
-      const used = new Set();
-      const rows = (body.rows || []).map((row) => {
-        const m = matchScoreboardName(row.name, pool.filter((p) => !used.has(p.id)));
-        if (m) used.add(m.id);
+      const found = matchScoreboardNames((body.rows || []).map((row) => row.name), pool);
+      const rows = (body.rows || []).map((row, i) => {
+        const m = found[i];
         const first = row.team === 1 ? true : row.team === 2 ? false : null;
         const teamName = first == null ? null : (body.teams || [])[first ? 0 : 1] || (first ? "Team 1" : "Team 2");
         return { srcName: [row.name, row.hero, teamName].filter(Boolean).join(" · "),
           playerId: m ? m.id : null, kills: row.kills ?? 0, deaths: row.deaths ?? 0, assists: row.assists ?? 0, first,
-          extra: { ...(row.hero ? { hero: row.hero } : {}), ...(row.xpm ? { xpm: row.xpm } : {}) } };
+          // `sn`: the name on the scoreboard, so a hand-picked match is remembered.
+          extra: { ...(row.name ? { sn: row.name } : {}), ...(row.hero ? { hero: row.hero } : {}), ...(row.xpm ? { xpm: row.xpm } : {}) } };
       });
       decideWinner(rows, body.winner === 1 ? true : body.winner === 2 ? false : null, () => "(read from the screenshot)");
-      setShotUnit("ps");
       setShot(rows);
     } catch (e) {
       setShotErr(e.message || "Couldn't read that screenshot.");
@@ -10976,7 +10938,14 @@ function MatchReport({ ev, onDone, prefill }) {
 
 
   async function save() {
-    setErr(""); setBusy(true);
+    setErr("");
+    if (shot && !(await voltConfirm("The screenshot's numbers haven't been added to the stats yet. Check who's who, then press the button under that list.",
+      { title: "Save without the screenshot?", confirmLabel: "Save anyway" }))) return;
+    const blank = [...(teamOf(tA)?.players || []), ...extras.A, ...(teamOf(tB)?.players || []), ...extras.B]
+      .filter((p) => canBeScored(p) && !["k", "d", "a"].some((f) => Number(line(p.id)[f]) > 0));
+    if (blank.length && !(await voltConfirm("This match won't count for them on the leaderboard. If they played, go back and fill in their kills, deaths and assists.",
+      { title: `No stats for ${blank.map((p) => p.name).join(", ")}`, confirmLabel: "They didn't play, save", cancelLabel: "Go back" }))) return;
+    setBusy(true);
     // No round score in Dota: the winner's side is the 1 in a 1–0.
     const scoreAx = scoreA !== "" ? scoreA : winner === "A" ? "1" : winner === "B" ? "0" : "";
     const scoreBx = scoreB !== "" ? scoreB : winner === "B" ? "1" : winner === "A" ? "0" : "";
@@ -11299,10 +11268,7 @@ function MatchReport({ ev, onDone, prefill }) {
               </div>
               <div style={{ display: "grid", gap: 5 }}>
                 {shot.map((row, i) => {
-                  const pool = [
-                    ...(teamOf(tA)?.players || []), ...extras.A,
-                    ...(teamOf(tB)?.players || []), ...extras.B,
-                  ];
+                  const pool = scoreboardPool();
                   const taken = new Set(shot.filter((r, k) => k !== i && r.playerId).map((r) => r.playerId));
                   return (
                     <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "7px 10px",
@@ -11315,7 +11281,7 @@ function MatchReport({ ev, onDone, prefill }) {
                         style={{ padding: "5px 8px", background: "rgba(10,16,30,0.85)", border: "1px solid rgba(61,123,255,0.3)", color: "#ecf3ff", fontFamily: "'Rajdhani',sans-serif", fontSize: 12.5, fontWeight: 600 }}>
                         <option value="">— skip this row —</option>
                         {pool.map((p) => (
-                          <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{taken.has(p.id) ? " (taken)" : ""}</option>
+                          <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{p.ign && p.ign !== p.name ? ` · ${p.ign}` : ""}{taken.has(p.id) ? " (taken)" : ""}</option>
                         ))}
                       </select>
                       <span style={{ flex: 1 }} />
