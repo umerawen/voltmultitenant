@@ -70,19 +70,26 @@ export default async function handler(req, res) {
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) return res.status(500).json({ error: "DISCORD_BOT_TOKEN is not set" });
 
-  const jwt = (req.headers.authorization || "").replace(/^Bearer /i, "");
-  if (!jwt) return res.status(401).json({ error: "unauthorized" });
-  const uid = await whoami(jwt);
-  if (!uid) return res.status(401).json({ error: "session expired — sign in again" });
-
   const { eventId, mode = "common", payload } = req.body || {};
+  // A trusted backend job (x-volt-secret, as in discord-notify) may re-run the
+  // champion post only: it reads everything from the board and edits its own
+  // earlier message, so the caller chooses nothing.
+  const bySecret = mode === "champion" && !!process.env.VOLT_NOTIFY_SECRET
+    && (req.headers["x-volt-secret"] || "") === process.env.VOLT_NOTIFY_SECRET;
+  let uid = null;
+  if (!bySecret) {
+    const jwt = (req.headers.authorization || "").replace(/^Bearer /i, "");
+    if (!jwt) return res.status(401).json({ error: "unauthorized" });
+    uid = await whoami(jwt);
+    if (!uid) return res.status(401).json({ error: "session expired — sign in again" });
+  }
   if (!eventId) return res.status(400).json({ error: "eventId is required" });
 
   try {
     const [ev] = await sb(`/rest/v1/events?id=eq.${eventId}&select=community_id,weekend_label`);
     if (!ev) return res.status(404).json({ error: "tournament not found" });
-    const [me] = await sb(`/rest/v1/users?id=eq.${uid}&community_id=eq.${ev.community_id}&select=role,community_id`);
-    if (!me || me.community_id !== ev.community_id || !["host", "moderator"].includes(me.role)) {
+    const [me] = bySecret ? [null] : await sb(`/rest/v1/users?id=eq.${uid}&community_id=eq.${ev.community_id}&select=role,community_id`);
+    if (!bySecret && (!me || me.community_id !== ev.community_id || !["host", "moderator"].includes(me.role))) {
       return res.status(403).json({ error: "only the host or a moderator can do this" });
     }
     const [c] = await sb(`/rest/v1/communities?id=eq.${ev.community_id}` +
