@@ -6855,8 +6855,10 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
               communityId={window.__VOLT.communityId}
               phase={(current || lastSettled)?.phase || "settled"} />
           ) },
-        current && { key: "arena", label: "Channels", hint: "Build the tournament's home in Discord",
-          node: <DiscordArenaCard eventId={current.id} phase={current.phase} /> },
+        (current || lastSettled) && { key: "arena", label: "Channels", hint: "Build the tournament's home in Discord",
+          // After settling there's no current tournament, but the last one's
+          // champion post still needs its refresh button.
+          node: <DiscordArenaCard eventId={(current || lastSettled).id} phase={(current || lastSettled).phase || "settled"} /> },
         current && ["drafting","matches_live"].includes(current.phase) && {
           key: "teams", label: "Teams", hint: "Tell every player who they're with",
           node: <DiscordTeamsCard eventId={current.id} /> },
