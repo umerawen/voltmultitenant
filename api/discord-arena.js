@@ -438,7 +438,7 @@ async function postChampion(ctx) {
   const ids = new Set((champ.roster || []).map((p) => (typeof p === "string" ? p : p?.id)).filter(Boolean));
   if (champ.captainUserId) ids.add(champ.captainUserId);
   const results = await sb(`/rest/v1/match_results?event_id=eq.${ctx.eventId}` +
-    `&select=user_id,points_computed,stat_payload`) || [];
+    `&select=user_id,match_label,team_won,points_computed,stat_payload`) || [];
   for (const r of results) if (r.user_id && r.stat_payload?.teamId === champ.id) ids.add(r.user_id);
   const list = [...ids].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   const [us, contacts] = list.length ? await Promise.all([
@@ -480,19 +480,35 @@ async function postChampion(ctx) {
     cap: id === champ.captainUserId }))
     .sort((a, b) => (b.cap - a.cap) || a.name.localeCompare(b.name));
 
-  // Dota: MVP is the most kills a game (fewer deaths breaks a tie), the
-  // leaderboard's rule; the top support is the most assists a game.
-  const by = {};
+  // Dota: MVP is the Leaderboard's "Best players" score (bestScores in
+  // tournament.jsx, change them together): per game
+  //   (kills + assists/2 - deaths/2) x 80 / the game's total kills, +5 for a win,
+  // averaged over games played. Top support is the most assists a game.
+  const games = {};
   for (const r of results) {
-    const sp = r.stat_payload || {}, nm = sp.name || "Player";
+    const sp = r.stat_payload || {};
     const k = Number(sp.k || 0), d = Number(sp.d || 0), as = Number(sp.a || 0);
-    if (!(k > 0 || as > 0 || d > 0 || Number(sp.ps || 0) > 0)) continue;
-    const a = (by[r.user_id || nm] = by[r.user_id || nm] || { name: nm, k: 0, d: 0, a: 0, n: 0 });
-    a.k += k; a.d += d; a.a += as; a.n++;
+    const g = (games[r.match_label] ||= { teams: {}, lines: [] });
+    const tm = (g.teams[sp.teamId || sp.team || String(r.team_won)] ||= { k: 0, d: 0 });
+    tm.k += k; tm.d += d;
+    if (k || d || as) g.lines.push({ key: r.user_id || sp.name || "Player", name: sp.name || "Player", k, d, a: as, won: r.team_won });
   }
-  const avgs = Object.values(by).map((x) => ({ name: x.name, n: x.n, k: x.k / x.n, d: x.d / x.n, a: x.a / x.n }));
+  const by = {};
+  for (const g of Object.values(games)) {
+    const [x, y] = Object.values(g.teams);
+    const total = Math.max(x?.k || 0, y?.d || 0) + Math.max(y?.k || 0, x?.d || 0);
+    const scale = total > 0 ? 80 / total : 1;
+    for (const l of g.lines) {
+      const o = (by[l.key] ||= { key: l.key, name: l.name, k: 0, d: 0, a: 0, n: 0, sum: 0 });
+      o.k += l.k; o.d += l.d; o.a += l.a; o.n++;
+      o.sum += (l.k + l.a / 2 - l.d / 2) * scale + (l.won ? 5 : 0);
+    }
+  }
+  // Prefer the profile name (or the board's) over the one typed into the report.
+  for (const o of Object.values(by)) if (nameOf[o.key]) o.name = nameOf[o.key];
+  const avgs = Object.values(by).map((x) => ({ name: x.name, n: x.n, k: x.k / x.n, d: x.d / x.n, a: x.a / x.n, s: x.sum / x.n }));
   const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
-  const mvp = [...avgs].sort((x, y) => y.k - x.k || x.d - y.d)[0] || null;
+  const mvp = [...avgs].sort((x, y) => y.s - x.s || x.d - y.d)[0] || null;
   const sup = [...avgs].sort((x, y) => y.a - x.a || x.d - y.d)[0] || null;
 
   const label = ctx.ev.weekend_label || "the tournament";
@@ -506,7 +522,7 @@ async function postChampion(ctx) {
       "",
       `**Champions**\n${roster.map(tag).join("\n")}`,
       "",
-      mvp ? `⭐ **MVP:** ${mvp.name} (${f1(mvp.k)} kills a game over ${mvp.n} game${mvp.n === 1 ? "" : "s"})` : "",
+      mvp ? `⭐ **MVP:** ${mvp.name} (score ${f1(mvp.s)} over ${mvp.n} game${mvp.n === 1 ? "" : "s"}, ${f1(mvp.k)} kills a game)` : "",
       sup && sup.a > 0 ? `🛡️ **Top support:** ${sup.name} (${f1(sup.a)} assists a game)` : "",
     ].join("\n").replace(/\n{3,}/g, "\n\n").trim(),
     footer: { text: `${label} · GGs to every team` },
