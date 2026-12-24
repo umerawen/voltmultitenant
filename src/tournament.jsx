@@ -5764,9 +5764,11 @@ function DraftApp({ auth, browse, chrome, initialView }) {
     // Reserves are cover for the weekend, not auction lots. Every other view
     // filters them out — the pool page, the War Room, the board-gap count — but
     // the draw itself did not, so a reserve could be nominated and bid on.
-    const poolIds = s.players
-      .filter((p) => p.status === "pool" && !p.isCaptain && p.poolEligible !== false)
-      .map((p) => p.id);
+    const open = s.players.filter((p) => p.status === "pool" && !p.isCaptain && p.poolEligible !== false);
+    // Passed players go to the back: draw only from those passed the fewest
+    // times, so never-passed players come first, then once-passed, and so on.
+    const fewest = Math.min(...open.map((p) => p.passes || 0));
+    const poolIds = open.filter((p) => (p.passes || 0) === fewest).map((p) => p.id);
     if (!poolIds.length) return null;
     for (let i = poolIds.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [poolIds[i], poolIds[j]] = [poolIds[j], poolIds[i]]; }
     const winnerId = poolIds[Math.floor(Math.random() * poolIds.length)];
@@ -5857,7 +5859,9 @@ function DraftApp({ auth, browse, chrome, initialView }) {
   const passPlayer = () => { if (!canRunRef.current) return; return mutate((s) => {
     const b = s.block; if (!b) return null;
     const p = s.players.find((x) => x.id === b.playerId);
-    if (p) { p.status = "pool"; s.log.unshift(`${p.name} passed — back to the pool`); s.log = s.log.slice(0, 8); }
+    // Count the pass: the draw only picks from the least-passed players, so a
+    // skipped player waits until everyone else has had their turn.
+    if (p) { p.status = "pool"; p.passes = (p.passes || 0) + 1; s.log.unshift(`${p.name} passed — to the back of the queue`); s.log = s.log.slice(0, 8); }
     s.block = null; s.bidHistory = []; return s;
   }, true) };
   const resetAll = () => { if (!resetArmed) { setResetArmed(true); setTimeout(() => setResetArmed(false), 4000); return; } setResetArmed(false); mutate(() => freshState()); };
