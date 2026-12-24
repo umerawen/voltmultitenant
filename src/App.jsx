@@ -6314,12 +6314,12 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
     loadPlayerBoard();
   }
 
-  // Player season leaderboard, ranked by kills a game over the games each player
-  // actually played (the tournament leaderboard's rule). Points ride along.
+  // Player season leaderboard, ranked by the Best players score over the games
+  // each player actually played (the tournament leaderboard's rule).
   async function loadPlayerBoard() {
     try {
       const { data: mrs } = await __sb.from("match_results")
-        .select("user_id, points_computed, team_won, event_id, stat_payload")
+        .select("user_id, points_computed, team_won, event_id, match_label, stat_payload")
         .eq("community_id", window.__VOLT.communityId);
       if (!mrs || !mrs.length) { setBoard(null); return; }
       const { data: us } = await __sb.from("users").select("id, display_name, trophy_streak").eq("community_id", window.__VOLT.communityId);
@@ -6342,9 +6342,12 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
           if (!(perfOf(sp) > 0 || Number(sp.k || 0) > 0 || Number(sp.a || 0) > 0)) return;
           a.matches++; if (r.team_won) a.wins++; a.perfSum += perfOf(sp);
         });
+        // Ranked by the Best players score (bestScores), the same as the
+        // tournament Leaderboard. `acs` keeps its name for the views below.
+        const best = bestScores(rows);
         return Object.values(agg)
           .filter(a => a.matches > 0)
-          .map(a => ({ ...a, pts: Math.round(a.pts), acs: one(a.perfSum / a.matches) }))
+          .map(a => ({ ...a, pts: Math.round(a.pts), kg: one(a.perfSum / a.matches), acs: bestAvg(best[a.uid]) }))
           .sort((x, y) => (y.acs - x.acs) || (y.pts - x.pts));
       };
       const cur = build(mrs);
@@ -6628,7 +6631,7 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
                     {rule}
                     {stat(board ? <CountUp to={board.length} /> : "—", "Players ranked", "#7da6ff", 1)}
                     {rule}
-                    {stat(lead ? String(lead.name).toUpperCase() : "—", "Season leader", "#f5c453", 2, lead ? `${lead.acs} kills a game` : null)}
+                    {stat(lead ? String(lead.name).toUpperCase() : "—", "Season leader", "#f5c453", 2, lead ? `score ${lead.acs}` : null)}
                   </div>
                 )}
               </div>
@@ -6692,7 +6695,7 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
 
   // ── Season race ──
   if (page === "season") return wrap(<>
-    <PageHead league={leagueName} title="Season race" sub="Ranked by kills a game over every game played, subs included. Season points: +50 a win, plus kills and half your assists." accent="#f5c453" />
+    <PageHead league={leagueName} title="Season race" sub="Ranked by the Best players score: (kills + assists/2 − deaths/2) × 80 ÷ the match's total kills, +5 for a win, averaged over every game played, subs included." accent="#f5c453" />
     {board && board.length > 0 && (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 18 }}>
         {board.slice(0, 3).map((r, i) => {
@@ -6708,7 +6711,7 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
               <div style={{ position: "relative", fontSize: 24, fontWeight: 700, textTransform: "uppercase", marginTop: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "flex", alignItems: "center" }}>{r.name}<TrophyChip n={r.trophies} /></div>
               <div style={{ position: "relative", display: "flex", alignItems: "baseline", gap: 10, marginTop: 6 }}>
                 <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: 26, color: col }}>{r.acs}</span>
-                <span style={{ fontSize: 11, letterSpacing: "0.14em", color: "rgba(200,215,255,0.5)", textTransform: "uppercase" }}>kills a game · {r.pts} pts{r.matches != null ? ` · ${r.matches} played · ${r.wins}W` : ""}</span>
+                <span style={{ fontSize: 11, letterSpacing: "0.14em", color: "rgba(200,215,255,0.5)", textTransform: "uppercase" }}>score · {r.kg} kills a game{r.matches != null ? ` · ${r.matches} played · ${r.wins}W` : ""}</span>
               </div>
             </div>
           );
@@ -6735,7 +6738,7 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
             <Bar pct={board[0].acs ? (r.acs / board[0].acs) * 100 : 0} h={2} i={i} color={i === 0 ? "#f5c453" : "#3d7bff"} opacity={0.6} style={{ marginTop: 5, maxWidth: 280 }} />
             </span>
             <span className="volt-race-meta" style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 12, color: "rgba(200,215,255,0.5)", whiteSpace: "nowrap" }}>{r.matches} played · {r.wins}W · {r.pts} pts</span>
-            <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: 15, color: i === 0 ? "#f5c453" : "#ecf3ff", minWidth: 78, textAlign: "right", whiteSpace: "nowrap" }}>{r.acs}<span style={{ fontSize: 10, color: "rgba(200,215,255,0.45)", marginLeft: 4 }}>K/G</span></span>
+            <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: 15, color: i === 0 ? "#f5c453" : "#ecf3ff", minWidth: 78, textAlign: "right", whiteSpace: "nowrap" }}>{r.acs}<span style={{ fontSize: 10, color: "rgba(200,215,255,0.45)", marginLeft: 4 }}>SCORE</span></span>
             </div>
             ))}
             </div>
@@ -7034,7 +7037,7 @@ function WeekendSchedule({ community, isHost, isTrueHost, account, onSignOut, on
                     <span style={{ flex: 1, minWidth: 0, fontWeight: 700, textTransform: "uppercase", fontSize: i === 0 ? 15 : 13,
                       color: i === 0 ? "#f5c453" : "rgba(236,243,255,0.85)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                     {typeof r.move === "number" && r.move !== 0 && <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 10.5, color: r.move > 0 ? "#3ddc84" : "#ff8f9a" }}>{r.move > 0 ? "▲" : "▼"}{Math.abs(r.move)}</span>}
-                    <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: i === 0 ? 15 : 13, color: i === 0 ? "#f5c453" : "#ecf3ff" }}>{r.acs}<span style={{ fontSize: 9, color: "rgba(200,215,255,0.45)", marginLeft: 3 }}>K/G</span></span>
+                    <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700, fontSize: i === 0 ? 15 : 13, color: i === 0 ? "#f5c453" : "#ecf3ff" }}>{r.acs}<span style={{ fontSize: 9, color: "rgba(200,215,255,0.45)", marginLeft: 3 }}>SCORE</span></span>
                   </div>
                 ))}
               </div>
@@ -7119,6 +7122,40 @@ async function activeStrikeCount(userId) {
 // and the MVP rank by. GPM isn't shown or saved any more; older rows still carry
 // it as `ps`.
 function perfOf(sp) { return Number(sp?.k ?? 0) || 0; }
+
+// "Best players": one score per match, averaged. Every match is scaled to the
+// same number of kills, so a quick stomp isn't worth less than a long brawl:
+//   (kills + assists/2 - deaths/2) x 80 / the match's total kills, +5 for a win.
+// 80 is about this league's average match. It's fixed, not recalculated, so old
+// scores don't move when a new match is reported. The formula is printed on the
+// Leaderboard page (BestFormula): change them together.
+const BEST_PAR = 80, BEST_WIN = 5;
+// match_results rows -> { userId: { n, sum } } over the games each one played.
+function bestScores(mrs) {
+  const games = {};
+  for (const r of mrs || []) {
+    const sp = r.stat_payload || {};
+    const k = Number(sp.k || 0), d = Number(sp.d || 0), a = Number(sp.a || 0);
+    const g = (games[`${r.event_id}|${r.match_label}`] ||= { teams: {}, lines: [] });
+    const t = (g.teams[sp.teamId || sp.team || String(r.team_won)] ||= { k: 0, d: 0 });
+    t.k += k; t.d += d;
+    if (r.user_id && (k || d || a)) g.lines.push({ id: r.user_id, k, d, a, won: r.team_won });
+  }
+  const out = {};
+  for (const g of Object.values(games)) {
+    const [x, y] = Object.values(g.teams);
+    // A stand-in's line may be missing, so a team's kills are whichever is
+    // higher: what it has saved, or the deaths saved for the other side.
+    const total = Math.max(x?.k || 0, y?.d || 0) + Math.max(y?.k || 0, x?.d || 0);
+    const scale = total > 0 ? BEST_PAR / total : 1;
+    for (const l of g.lines) {
+      const o = (out[l.id] ||= { n: 0, sum: 0 });
+      o.n++; o.sum += (l.k + l.a / 2 - l.d / 2) * scale + (l.won ? BEST_WIN : 0);
+    }
+  }
+  return out;
+}
+const bestAvg = (b) => (b?.n ? Math.round((b.sum / b.n) * 10) / 10 : 0);
 const one = (x) => Math.round(x * 10) / 10;
 // Scouting profile — the stats captains study before bidding. Saved once per
 // player (player_profiles), reused across tournaments, feeds the draft-pool cards.
@@ -7519,6 +7556,7 @@ export {
   SHELL_NOTCH, SWEEP_CSS, ScoutProfileCard, SectionHead, ShellStyles, StatRadar, SubDesk, TABBAR,
   TOPBAR, TOPBAR_LINE, TOURNEY_NAV, TeamMono, VoltDateTime, VoltOverlay, __openDialog, __sb,
   activeStrikeCount, downscaleImage, fmt, glyphNode, hasDivisions, loadDemo, loadProfileGate, perfOf,
+  BEST_PAR, BEST_WIN, bestAvg, bestScores,
   profileIsComplete, rankLabel, rankOf, shellBtn, useNarrow, visInterval, voltConfirm, voltNotify,
   voltNow, voltToast, weekendName,
 };

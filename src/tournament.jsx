@@ -13,6 +13,7 @@ import {
   SHELL_NOTCH, SWEEP_CSS, ScoutProfileCard, SectionHead, ShellStyles, StatRadar, SubDesk, TABBAR,
   TOPBAR, TOPBAR_LINE, TOURNEY_NAV, TeamMono, VoltDateTime, VoltOverlay, __openDialog, __sb,
   activeStrikeCount, downscaleImage, fmt, glyphNode, hasDivisions, loadDemo, loadProfileGate, perfOf,
+  BEST_PAR, BEST_WIN, bestAvg, bestScores,
   profileIsComplete, rankLabel, rankOf, shellBtn, useNarrow, visInterval, voltConfirm, voltNotify,
   voltNow, voltToast, weekendName,
 } from "./App.jsx";
@@ -3932,39 +3933,6 @@ function TitleChip({ n, big = false }) {
   );
 }
 
-// "Best players": one score per match, averaged. Every match is scaled to the
-// same number of kills, so a quick stomp isn't worth less than a long brawl:
-//   (kills + assists/2 - deaths/2) x 80 / the match's total kills, +5 for a win.
-// 80 is about this league's average match. It's fixed, not recalculated, so old
-// scores don't move when a new match is reported. The formula is printed on the
-// Leaderboard page (BestFormula): change them together.
-const BEST_PAR = 80, BEST_WIN = 5;
-// match_results rows -> { userId: { n, sum } } over the games each one played.
-function bestScores(mrs) {
-  const games = {};
-  for (const r of mrs || []) {
-    const sp = r.stat_payload || {};
-    const k = Number(sp.k || 0), d = Number(sp.d || 0), a = Number(sp.a || 0);
-    const g = (games[`${r.event_id}|${r.match_label}`] ||= { teams: {}, lines: [] });
-    const t = (g.teams[sp.teamId || sp.team || String(r.team_won)] ||= { k: 0, d: 0 });
-    t.k += k; t.d += d;
-    if (r.user_id && (k || d || a)) g.lines.push({ id: r.user_id, k, d, a, won: r.team_won });
-  }
-  const out = {};
-  for (const g of Object.values(games)) {
-    const [x, y] = Object.values(g.teams);
-    // A stand-in's line may be missing, so a team's kills are whichever is
-    // higher: what it has saved, or the deaths saved for the other side.
-    const total = Math.max(x?.k || 0, y?.d || 0) + Math.max(y?.k || 0, x?.d || 0);
-    const scale = total > 0 ? BEST_PAR / total : 1;
-    for (const l of g.lines) {
-      const o = (out[l.id] ||= { n: 0, sum: 0 });
-      o.n++; o.sum += (l.k + l.a / 2 - l.d / 2) * scale + (l.won ? BEST_WIN : 0);
-    }
-  }
-  return out;
-}
-const bestAvg = (b) => (b?.n ? Math.round((b.sum / b.n) * 10) / 10 : 0);
 
 // The formula in plain words, with a worked example, on the Best players tab.
 function BestFormula() {
@@ -10328,25 +10296,20 @@ function WeekendApp({ auth, event, isHost, isTrueHost, account, onSignOut, onBac
       // Subs who actually played on the champion team this tournament (match_results).
       // Plus MVP + top fragger for the recap, all from banked stats.
       try {
-        const { data: mrs } = await __sb.from("match_results").select("user_id, points_computed, team_won, stat_payload").eq("event_id", ev.id);
+        const { data: mrs } = await __sb.from("match_results").select("user_id, points_computed, team_won, event_id, match_label, stat_payload").eq("event_id", ev.id);
         const rows = mrs || [];
-        // MVP: top average kills over the games they actually played, the same
-        // rule as the leaderboard's Top kills tab. One huge game used to win it.
-        const perfBy = {};
-        rows.forEach(r => {
-          const sp = r.stat_payload || {};
-          if (!(perfOf(sp) > 0 || Number(sp.k || 0) > 0 || Number(sp.a || 0) > 0)) return;
-          const key = r.user_id || sp.name || "Player";
-          const a = (perfBy[key] = perfBy[key] || { name: sp.name || "Player", sum: 0, n: 0 });
-          a.sum += perfOf(sp); a.n++;
-        });
-        const best = Object.values(perfBy).map(a => ({ name: a.name, avg: Math.round((a.sum / a.n) * 10) / 10 })).sort((a, b) => b.avg - a.avg)[0];
-        const mvp = best ? { name: best.name, acs: best.avg } : null;
+        // MVP: the Best players score (bestScores), the Leaderboard's default.
+        const nameBy = {};
+        rows.forEach(r => { if (r.user_id && r.stat_payload?.name) nameBy[r.user_id] = r.stat_payload.name; });
+        const top = Object.entries(bestScores(rows))
+          .map(([id, b]) => ({ id, score: bestAvg(b), n: b.n }))
+          .sort((x, y) => y.score - x.score)[0];
+        const mvp = top ? { name: nameBy[top.id] || "Player", acs: top.score } : null;
         // Top fragger: most kills summed across the tournament.
         const kills = {};
         rows.forEach(r => { const nm = r.stat_payload?.name || "Player"; kills[nm] = (kills[nm] || 0) + Number(r.stat_payload?.k || 0); });
         const topFrag = Object.entries(kills).sort((a, b) => b[1] - a[1])[0];
-        recap = { mvp: mvp?.name || null, mvpPts: mvp ? mvp.acs + " kills a game" : null, topFrag: topFrag ? topFrag[0] : null, decidedBy: decidedByFinal ? "final" : "table" };
+        recap = { mvp: mvp?.name || null, mvpPts: mvp ? "score " + mvp.acs : null, topFrag: topFrag ? topFrag[0] : null, decidedBy: decidedByFinal ? "final" : "table" };
       } catch (e) { console.error("recap stats", e); }
       // Fire the security-definer RPC: streak +1 for champions, reset for the rest.
       //
